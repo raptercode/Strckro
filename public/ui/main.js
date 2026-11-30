@@ -139,6 +139,7 @@ const shell = h(
       "div",
       { class: "head-actions" },
       mode,
+      link([icon("back"), h("span", {}, "Control panel")], "/mail", "btn ghost webmail-control", { target: "_blank", rel: "noopener", "aria-label": "Control panel" }),
       globalCreate,
       themeButton,
       button(
@@ -250,6 +251,12 @@ async function go(
   }
   activeUrl = url.href;
   document.body.dataset.page = route.id;
+  const webmail = route.id === "webmail";
+  shell.classList.toggle("webmail-shell", webmail);
+  const brand = shell.querySelector(".brand");
+  brand.querySelector("strong").replaceChildren(webmail ? "strckro mail" : "strckro", h("i", {}, "."));
+  brand.setAttribute("href", webmail ? "/webmail" : "/");
+  brand.setAttribute("aria-label", webmail ? "Strckro Mail" : "Strckro");
   drawNavigation(route);
   const root = h("section", { class: "screen", "data-screen": route.id });
   content.replaceChildren(root);

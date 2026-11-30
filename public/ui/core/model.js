@@ -135,6 +135,7 @@ export function routeFor(input) {
     "/setup": ["setup", "infrastructure", "infrastructure", true],
     "/databases": ["databases", "infrastructure", "infrastructure", true],
     "/mail": ["mail", "mail", "infrastructure", true],
+    "/webmail": ["webmail", "mail", "infrastructure", true],
     "/members": ["members", "access", "access", true],
     "/credentials": ["credentials", "access", "access"],
   };

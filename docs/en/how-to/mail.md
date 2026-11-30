@@ -7,7 +7,7 @@ Use this after the mail service has been configured once at `/mail/setup`. Every
 
 ## Read and send mail
 
-Open **Mail**. It shows the Inbox of the first mailbox.
+Open **Mail** to manage domains, mailboxes and the server. Click **Open Webmail ↗** to open the reader in a separate tab at `/webmail`, without the control panel navigation. Each mailbox also has its own Webmail link. The existing signed-in Master session is reused; this is not a separate mailbox-password login. Postfix, Dovecot and the stored mail stay on the same host. Old `/mail?box=…` bookmarks open the matching Webmail mailbox.
 
 - Choose another mailbox from the list under **Compose** when the host has more than one.
 - **Inbox**, **Sent**, **Drafts**, **Spam** and **Trash** are the same folders a mail client sees over IMAP. The number beside a folder is its unread mail.

@@ -19,6 +19,7 @@ import {
   dnsStatus,
   domainHealth,
   generatePassword,
+  mailHref,
 } from "./model.js";
 import { dnsRecords, portReadout, deliveryLabel } from "./parts.js";
 import { secretReveal } from "../../core/overlays.js";
@@ -329,7 +330,7 @@ export function mailboxesView(ws) {
             h(
               "div",
               { class: "actions" },
-              button("Open inbox", () => ws.show({ view: "inbox", box: mailbox.id, folder: "INBOX", offset: 0, message: "" }), "small"),
+              link("Open Webmail ↗", mailHref({ box: mailbox.id }), "btn small", { target: "_blank", rel: "noopener" }),
               button("Change password", () => changePassword(mailbox), "small"),
               button(icon("copy"), () => copy(address), "icon", { "aria-label": `คัดลอก ${address}`, title: "คัดลอกที่อยู่" }),
               button(icon("trash"), () => remove(mailbox), "icon", { "aria-label": `ลบ ${address}`, title: "ลบ mailbox" }),
@@ -409,7 +410,7 @@ export function mailboxesView(ws) {
       { class: "split" },
       panel(
         "Mailboxes",
-        "ที่อยู่อีเมลบน host นี้ เปิดอ่านได้จากหน้านี้หรือจากโปรแกรมอีเมลผ่าน IMAP",
+        "เปิดอ่านและเขียนเมลใน Webmail แยกแท็บ หรือใช้โปรแกรมอีเมลผ่าน IMAP",
         rows,
       ),
       panel("New mailbox", "สร้างแล้วรับ–ส่งได้ทันที", create),

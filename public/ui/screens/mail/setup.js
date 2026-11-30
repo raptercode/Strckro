@@ -697,7 +697,7 @@ export async function wizard(ctx) {
           "div",
           { class: "actions" },
           button("Send test to myself", selfTest, "primary"),
-          link("Open the mailbox →", mailHref({ box: (mailboxes[0] || {}).id }), "btn"),
+          link("Open Webmail ↗", mailHref({ box: (mailboxes[0] || {}).id }), "btn", { target: "_blank", rel: "noopener" }),
         ),
         status,
         h("hr", { class: "divider" }),

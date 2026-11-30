@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.3.1 — 2026-11-30
+
+- Separate mail administration at `/mail` from the Webmail reader at `/webmail`. Open Webmail in a new tab from the control panel or a mailbox, with its own header, folders and composer, without the server navigation.
+- Reuse the signed-in Master session and existing mail services. Preserve old mailbox bookmarks, restore the control panel frame when creating the first mailbox, and keep the Webmail header within mobile widths.
+- Cover the new-tab workflow, sending and reading a message, mailbox bookmarks, first-mailbox navigation and mobile layout with browser tests.
+
 ## 1.3.0 — 2026-11-23
 
 - Refresh the light theme and Mail workspace with a full-height three-pane mailbox, tabbed settings, a docked compose window, mailbox shortcuts and filters, and a live setup checklist.

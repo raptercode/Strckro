@@ -780,6 +780,55 @@ test("Git credential editor and team invitations use the new dialogs without los
   assert.ok(invitations[0].memberships.length > 0);
 });
 
+test("Webmail opens separately, sends and reads mail, and preserves mailbox bookmarks", async (t) => {
+  const { app, page, go, context, base, session } = await fixture(t);
+  const verified = { status: "verified", checkedAt: new Date().toISOString() };
+  await app.store.update((state) => {
+    state.mail.hostname = "mail.example.test";
+    state.mail.outboundMode = "direct";
+    state.mail.configure = { status: "configured" };
+    state.mail.domains = [{ domain: "example.test", dns: { mx: verified, spf: verified, dkim: verified, dmarc: verified } }];
+  });
+  await go("/webmail");
+  await page.getByRole("button", { name: "Create a mailbox", exact: true }).click();
+  await page.locator('[data-screen="mail"][data-ready="true"]').waitFor();
+  assert.match(page.url(), /\/mail\?view=mailboxes$/);
+  assert.equal(await page.locator(".rail").isVisible(), true);
+  const response = await context.request.post(base + "/api/mail/mailboxes", {
+    headers: { "x-csrf-token": session.csrfToken },
+    data: { domain: "example.test", localPart: "support", password: "Mailbox-Test-123!" },
+  });
+  assert.equal(response.status(), 201);
+  const { mailbox } = await response.json();
+  await go("/mail?view=mailboxes");
+  const popup = context.waitForEvent("page");
+  await page.getByRole("link", { name: "Open Webmail ↗", exact: true }).last().click();
+  const mail = await popup;
+  await mail.locator('[data-screen="webmail"][data-ready="true"]').waitFor();
+  assert.match(mail.url(), /\/webmail\?box=/);
+  assert.match(page.url(), /\/mail\?view=mailboxes$/);
+  assert.equal(await mail.locator(".rail").isVisible(), false);
+  assert.equal(await mail.locator(".global-create").isVisible(), false);
+  await mail.getByRole("button", { name: "Compose", exact: true }).click();
+  await mail.getByRole("textbox", { name: "To", exact: true }).fill("support@example.test");
+  await mail.getByRole("textbox", { name: "Subject", exact: true }).fill("Standalone mail round trip");
+  await mail.getByRole("textbox", { name: "Message", exact: true }).fill("Delivered to the same mailbox.");
+  await mail.getByRole("button", { name: "Send", exact: true }).click();
+  await mail.locator(".mail-compose").waitFor({ state: "detached" });
+  await mail.reload();
+  await mail.getByText("Standalone mail round trip", { exact: true }).first().click();
+  await mail.getByRole("heading", { name: "Standalone mail round trip", exact: true }).waitFor();
+  await mail.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await mail.locator(".strip-menu").isVisible(), false);
+  assert.equal(await mail.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true,
+    JSON.stringify(await mail.evaluate(() => [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 12).map((el) => ({ tag: el.tagName, class: el.className, right: el.getBoundingClientRect().right })))));
+  await mail.close();
+  await go(`/mail?box=${mailbox.id}&folder=Sent`);
+  assert.match(page.url(), /\/webmail\?box=.*&folder=Sent$/);
+  await go("/mail");
+  assert.equal(await page.locator(".rail").isVisible(), true);
+});
+
 test("Mail identity and delivery configuration save independently as checklist rows", async (t) => {
   const { page, go, context, base } = await fixture(t);
   await go("/mail/setup");

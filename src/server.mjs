@@ -78,6 +78,7 @@ const pageTitles = {
   'project-logs': 'Logs',
   'database-console': 'Database Console',
   mail: 'Mail',
+  webmail: 'Webmail',
   'mail-setup': 'Mail Setup'
 };
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -3927,7 +3928,7 @@ async function serveStatic(pathname, response, searchParams) {
       title: pageTitles[route.view] || pageTitles[route.page] || 'Strckro',
       flowMode: route.params.mode || '',
       editSlug: route.params.slug || ''
-    }, route.page === 'mail' ? 'mail-layout' : 'layout');
+    }, ['mail', 'webmail'].includes(route.page) ? 'mail-layout' : 'layout');
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
     return response.end(html);
   }

@@ -255,6 +255,21 @@
   box-shadow: var(--glow);
 }
 
+/* The webmail reader has its own frame, without the server navigation. */
+.webmail-control { display: none; }
+.webmail-shell .frame { grid-template-columns: minmax(0, 1fr); }
+.webmail-shell .rail,
+.webmail-shell .rail-scrim,
+.webmail-shell .strip-menu,
+.webmail-shell .search-button,
+.webmail-shell .global-create,
+.webmail-shell .connection { display: none; }
+.webmail-shell .webmail-control { display: inline-flex; }
+.webmail-shell .head-actions { margin-left: auto; }
+@media (max-width: 760px) {
+  .webmail-shell .webmail-control > span { display: none; }
+}
+
 /* Responsive frame ───────────────────────────────────────────────────── */
 @media (max-width: 1040px) {
   .strip-menu {

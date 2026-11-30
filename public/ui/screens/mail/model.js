@@ -84,7 +84,8 @@ export function mailHref(location = {}) {
     if (location.message) params.set("message", location.message);
   }
   const query = params.toString();
-  return query ? `/mail?${query}` : "/mail";
+  const path = VIEWS.includes(location.view) ? "/mail" : "/webmail";
+  return query ? `${path}?${query}` : path;
 }
 
 export const personLabel = (person) =>

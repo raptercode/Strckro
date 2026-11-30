@@ -72,7 +72,7 @@ test("the mailbox address keeps folder, page and message in the URL", () => {
   assert.equal(mailLocation("/mail?view=domains&message=x").view, "domains");
   assert.equal(mailLocation("/mail?view=nonsense&offset=-5").view, "inbox");
   assert.equal(mailLocation("/mail?offset=-5").offset, 0);
-  assert.equal(mailHref({ view: "inbox", folder: "INBOX" }), "/mail");
+  assert.equal(mailHref({ view: "inbox", folder: "INBOX" }), "/webmail");
   assert.equal(mailHref({ view: "domains", box: "b1", folder: "Sent" }), "/mail?view=domains");
   const href = mailHref({ view: "inbox", box: "b1", folder: "Sent", offset: 40, message: "1700.M1,S=9" });
   assert.deepEqual(mailLocation(href), { view: "inbox", box: "b1", folder: "Sent", offset: 40, message: "1700.M1,S=9" });

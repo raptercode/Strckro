@@ -4,6 +4,7 @@ export const pageRoutes = Object.freeze({
   projects: '/projects',
   deployments: '/deployments',
   mail: '/mail',
+  webmail: '/webmail',
   credentials: '/credentials',
   databases: '/databases',
   activity: '/activity',

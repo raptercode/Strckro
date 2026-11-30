@@ -1,5 +1,4 @@
-// Mail: a mailbox reader (inbox, sent, compose) with domain, mailbox and server
-// management beside it. First-time setup lives at /mail/setup.
+// /mail manages the service; /webmail is the standalone reader and composer.
 import { h, link, icon, heading, panel, empty } from "../core/dom.js";
 import {
   domainHealth,
@@ -22,13 +21,24 @@ export async function mount(ctx) {
 }
 
 async function workspace(ctx) {
+  const webmail = ctx.route.id === "webmail";
+  const location = mailLocation(ctx.route.url);
+  // Keep old mailbox bookmarks working after moving the reader to /webmail.
+  if (!webmail && location.view === "inbox" &&
+      ["box", "folder", "message", "offset"].some((key) => ctx.route.url.searchParams.has(key))) {
+    return ctx.go(mailHref(location), { replace: true });
+  }
+  if (webmail && location.view !== "inbox") {
+    return ctx.go(mailHref(location), { replace: true });
+  }
+  if (!webmail && location.view === "inbox") location.view = "domains";
   const data = await ctx.api.get("/api/mail", { ttl: 0, force: true });
   if (!ctx.active()) return;
   if (data.mail.configure?.status !== "configured") {
     ctx.root.replaceChildren(
       heading(
         "Mail",
-        "รับ–ส่งอีเมลของโดเมนคุณจาก host นี้ และเปิดอ่านได้จากหน้านี้",
+        "จัดการบริการเมลของโดเมนคุณ และเปิดอ่าน–เขียนเมลใน Webmail",
         link("Configure mail", "/mail/setup", "btn primary"),
       ),
       panel(
@@ -36,7 +46,7 @@ async function workspace(ctx) {
         "ตรวจ connectivity ตั้ง hostname และวิธีส่ง แล้วเปิดใช้งาน service ครั้งเดียว",
         empty(
           "Mail service is not configured.",
-          "หลังตั้งค่าเสร็จ หน้านี้จะเป็นกล่องอีเมล: อ่าน Inbox ดู Sent เขียนและตอบอีเมล รวมถึงเพิ่มหรือลบโดเมนได้ทันที",
+          "หลังตั้งค่าเสร็จ ใช้หน้านี้จัดการโดเมนและบัญชี แล้วเปิด Webmail เพื่ออ่าน Inbox ดู Sent เขียนและตอบอีเมล",
           link("Start mail setup →", "/mail/setup", "btn primary"),
         ),
       ),
@@ -65,7 +75,7 @@ async function workspace(ctx) {
     data,
     main,
     folders: [],
-    location: mailLocation(ctx.route.url),
+    location,
     token: 0,
     // The open message has its own token: choosing another message must not
     // rebuild the list, only retire the reader that is still loading.
@@ -93,6 +103,8 @@ async function workspace(ctx) {
     },
     show: (patch = {}, { replace = false } = {}) => {
       const next = { ...ws.location, ...patch };
+      // Crossing between the reader and administration also changes the shell.
+      if (webmail !== (next.view === "inbox")) return ctx.go(mailHref(next), { replace });
       // Changing folder or mailbox starts at its newest message again.
       if ("folder" in patch || "box" in patch || "view" in patch)
         Object.assign(next, { offset: patch.offset || 0, message: patch.message || "" });
@@ -200,7 +212,7 @@ async function workspace(ctx) {
       h(
         "nav",
         { class: "mail-nav mail-nav-foot", "aria-label": "Settings" },
-        entry("settings", "Mail settings", { view: "domains" }, { alert }),
+        link([icon("settings"), h("span", {}, "Mail settings")], "/mail", "mail-nav-item", { target: "_blank", rel: "noopener" }),
       ),
     );
     settingsHead.replaceChildren(
@@ -208,11 +220,12 @@ async function workspace(ctx) {
         "a",
         {
           class: "btn ghost mail-back",
-          href: mailHref({ ...ws.location, view: "inbox", message: "", offset: 0 }),
-          onclick: go({ view: "inbox" }),
+          href: mailHref({ view: "inbox", box: mailbox?.id }),
+          target: "_blank",
+          rel: "noopener",
         },
-        icon("back"),
-        h("span", {}, "Back to mail"),
+        icon("mail"),
+        h("span", {}, "Open Webmail ↗"),
       ),
       h(
         "nav",
@@ -257,7 +270,7 @@ async function workspace(ctx) {
   ctx.onDispose(() => document.removeEventListener("keydown", onKey));
 
   // The page heading is kept for assistive technology and the document title only.
-  ctx.root.replaceChildren(h("h1", { class: "mail-title" }, "Mail"), app);
+  ctx.root.replaceChildren(h("h1", { class: "mail-title" }, webmail ? "Webmail" : "Mail settings"), app);
   render();
   // The unread count belongs in the sidebar on every view, not only on the inbox.
   if (ws.location.view !== "inbox" && ws.mailbox())
