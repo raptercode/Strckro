@@ -383,3 +383,9 @@
   margin: 14vh auto 0;
   padding: 0 24px;
 }
+
+.project-shell .frame { grid-template-columns: minmax(0, 1fr); }
+.project-shell :is(.rail, .rail-scrim, .strip-menu, .global-create, .search-button) { display: none; }
+.project-shell .screen { max-width: 1280px; margin-inline: auto; }
+.workspace-meta { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-block: 1rem; }
+.project-shell .tabs { overflow-x: auto; }

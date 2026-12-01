@@ -17,7 +17,7 @@ test('replacing or shrinking domains renews the existing certificate with exactl
     certificateName: () => 'hostmgr-app', HelperError: Error, process: { env: {} },
     run: async (command, args) => { calls.push({ command, args }); return '192.0.2.1'; }
   });
-  await issue({ slug: 'app', domains: { hosts: ['new.example.test'] } });
+  await issue({ slug: 'app', domains: { hosts: ['new.example.test'] } }, 'new-cert');
   const args = calls.find(call => call.command.endsWith('/certbot')).args;
   assert.ok(args.includes('--renew-with-new-domains'), 'noninteractive replacement must handle an existing certificate for the removed domain');
   assert.ok(args.includes('--keep-until-expiring'), 'unchanged domains should reuse a valid certificate');
@@ -74,7 +74,7 @@ test('project certificate issuance retries only a Certbot lock conflict', async 
   assert.deepEqual(pauses, [5000]);
 
   failure = 'Challenge validation failed';
-  await assert.rejects(issue(project), /TLS request failed/);
+  await assert.rejects(issue(project), /Certbot failed for app/);
   assert.equal(attempts, 3);
   assert.deepEqual(pauses, [5000]);
 
@@ -176,7 +176,7 @@ test('new-domain HTTP-01 preflight keeps existing HTTPS routes until issuance su
     ensureUnmatchedNginx: async () => {}, assertDomainsAreAvailable: async () => {}, snapshotNginx: async () => ({ site: previous }),
     mkdir: async () => {}, writeNginx: async (_site, _enabled, value) => writes.push(value),
     renderHttpSite: () => 'server {\n    listen 80;\n    server_name old.example.test new.example.test;\n}\n', preserveManagedTlsForChallenge,
-    testAndReloadNginx: async () => {}, certificateName: () => 'hostmgr-app',
+    domainCertificateName: (_slug, host) => host, testAndReloadNginx: async () => {}, certificateName: () => 'hostmgr-app',
     canReuseProjectCertificate: async () => false,
     issueCertificate: async () => { assert.match(writes[0], /listen 443 ssl;[\s\S]*old\.example\.test/); throw new Error('ACME fixture failure'); },
     restoreNginx: async () => { restored = true; }
@@ -196,12 +196,13 @@ test('deploy reuses an eligible project certificate during a renewal and still c
     mkdir: async () => {}, writeNginx: async (_site, _enabled, config) => calls.push(config),
     certificateName: () => 'hostmgr-app', renderTlsSite: () => 'TLS site',
     canReuseProjectCertificate: async (name, hosts) => {
+      if (name === 'new-cert') return false;
       assert.equal(name, 'hostmgr-app');
-      assert.deepEqual(hosts, project.domains.hosts);
+      assert.deepEqual(Array.from(hosts), project.domains.hosts);
       return true;
     },
     renderHttpSite: () => 'HTTP challenge site', preserveManagedTlsForChallenge: content => content,
-    testAndReloadNginx: async () => calls.push('reload'), assertProjectEdge: async () => calls.push('edge check'),
+    domainCertificateName: () => 'new-cert', testAndReloadNginx: async () => calls.push('reload'), assertProjectEdge: async () => calls.push('edge check'),
     issueCertificate: async () => { throw new Error('Another instance of Certbot is already running.'); },
     restoreNginx: async () => calls.push('restore')
   });
@@ -338,4 +339,17 @@ test('domains saved before the first deployment explicitly report pending activa
 test('installer copies the DNS fallback dependency into the root-owned helper directory', async () => {
   const installer = await readFile(new URL('../strckro.sh', import.meta.url), 'utf8');
   assert.match(installer, /install -m 0644 -o root -g root "\$APP_ROOT\/scripts\/domain-dns\.mjs" "\$HELPER_ROOT\/domain-dns\.mjs"/);
+});
+
+test('Verify all activates an eligible sibling after an issuance failure', async t => {
+  const { app, base, headers } = await hostFixture(t, async (_socket, message) =>
+    message.hosts.includes('new.example.test') ? { ok: false, error: 'Certbot failed for new.example.test' } : { ok: true });
+  await app.store.update(state => {
+    state.projects[0].domains.hosts = ['new.example.test', 'old.example.test'];
+    state.projects[0].domains.activeHosts = [];
+  });
+  const result = await request(base, '/api/projects/domain-app/domains/verify', headers, 'POST', {});
+  assert.equal(result.body.domainSync.status, 'failed');
+  assert.deepEqual(result.body.project.domains.activeHosts, ['old.example.test']);
+  assert.deepEqual(Object.keys(result.body.project.domains.errorsByHost), ['new.example.test']);
 });

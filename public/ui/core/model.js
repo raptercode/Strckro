@@ -85,6 +85,8 @@ export function routeFor(input) {
       step: flow[2] === "repository" ? 2 : flow[2] === "review" ? 3 : 1,
       url,
     };
+  const application = path.match(/^\/projects\/([a-z][a-z0-9-]{0,62})\/manage$/);
+  if (application) return { id: "application", module: "release", group: "workspace", slug: application[1], url };
   const logs = path.match(/^\/projects\/([a-z][a-z0-9-]{0,62})\/logs$/);
   if (logs)
     return {

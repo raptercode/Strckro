@@ -131,7 +131,7 @@ export async function domainsPane(ctx, initial, root, { reload, isOpen }) {
     const dns = s.checks[host];
     const edge = s.edges[host];
     const readiness = domainReadiness(dns, edge);
-    const syncError = s.project.domains?.syncError;
+    const syncError = s.project.domains?.errorsByHost ? s.project.domains.errorsByHost[host] : s.project.domains?.syncError;
     if (syncError && !edge?.passed && ["ok", "proxied"].includes(dns?.status)) {
       readiness.label = "Configuration Error";
       readiness.variant = "needs";
@@ -233,11 +233,11 @@ export async function domainsPane(ctx, initial, root, { reload, isOpen }) {
           "div",
           { class: "actions" },
           badge(
-            verifying ? "Verifying…" : readiness.label,
+            verifying ? "Checking DNS, TLS & Nginx…" : readiness.label,
             verifying ? "pending" : tones[readiness.variant],
           ),
           button(
-            "Verify",
+            "Issue TLS & verify",
             () => mutate("domains/verify", { hostname: host }, { action: "verify", hostname: host }),
             "small",
             { disabled: working() },

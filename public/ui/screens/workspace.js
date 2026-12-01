@@ -68,10 +68,10 @@ function rowOpens(row, open) {
 }
 const chevron = () =>
   h("span", { class: "row-chevron", "aria-hidden": "true" }, icon("chevron"));
-async function projectWorkspace(ctx, p) {
-  const feature = await import("./release.js");
-  if (!ctx.active()) return;
-  return feature.openProject(ctx, p);
+const projectUrl = slug => "/projects/" + encodeURIComponent(slug) + "/manage";
+const newTab = { target: "_blank", rel: "noopener" };
+function projectWorkspace(ctx, p) {
+  window.open(projectUrl(p.slug), "_blank", "noopener");
 }
 export async function mount(ctx) {
   if (ctx.route.id === "projects") return applications(ctx);
@@ -200,15 +200,7 @@ async function applications(ctx) {
             h(
               "div",
               {},
-              h(
-                "button",
-                {
-                  class: "text-button app-name",
-                  type: "button",
-                  onclick: () => projectWorkspace(ctx, p),
-                },
-                p.name,
-              ),
+              link(p.name, projectUrl(p.slug), "text-button app-name", newTab),
               h("small", {}, p.organization || "Default", " · ", runtimeName(p)),
             ),
           ),
@@ -284,7 +276,7 @@ async function applications(ctx) {
   const slug = decodeURIComponent(ctx.route.url.hash.slice(1));
   if (slug) {
     const p = projects.find((p) => p.slug === slug);
-    if (p) void projectWorkspace(ctx, p);
+    if (p) return ctx.go(projectUrl(p.slug), { replace: true });
   }
   ctx.poll(
     async () => {
@@ -376,8 +368,8 @@ async function deployments(ctx) {
           {},
           link(
             r.projectName || r.projectSlug,
-            `/projects#${encodeURIComponent(r.projectSlug)}`,
-            "app-name",
+            projectUrl(r.projectSlug),
+            "app-name", newTab,
           ),
           h("small", {}, r.runtime || "application"),
         ),
@@ -399,7 +391,7 @@ async function deployments(ctx) {
       r.children[3].dataset.hideMobile = "true";
       r.children[4].dataset.hideMobile = "true";
       rowOpens(r, () =>
-        ctx.go(`/projects#${encodeURIComponent(rows[i].projectSlug)}`),
+        window.open(projectUrl(rows[i].projectSlug), "_blank", "noopener"),
       );
     });
     list.replaceChildren(grid);
@@ -550,15 +542,7 @@ async function overview(ctx) {
           h(
             "div",
             {},
-            h(
-              "button",
-              {
-                class: "text-button",
-                type: "button",
-                onclick: () => projectWorkspace(ctx, p),
-              },
-              p.name,
-            ),
+            link(p.name, projectUrl(p.slug), "text-button app-name", newTab),
             h("small", {}, runtimeName(p)),
           ),
         ),
@@ -679,7 +663,7 @@ async function overview(ctx) {
                     h("small", {}, when(r.createdAt)),
                   ),
                 ],
-                "/projects#" + encodeURIComponent(r.projectSlug),
+                projectUrl(r.projectSlug), "", newTab,
               ),
             ),
           ),

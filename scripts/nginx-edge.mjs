@@ -4,11 +4,15 @@ import tls from 'node:tls';
 
 export const NGINX_DEFAULT_RE = /welcome to nginx!?/i;
 
-export function preserveManagedTlsForChallenge(httpSite, previousSite) {
+export function preserveManagedTlsForChallenge(httpSite, previousSite, acmeRoot = '/var/lib/hostmgr/acme') {
   // Portal's owned template writes one HTTP block followed by one TLS block.
   // Keep the previous TLS block while Certbot validates the new HTTP names.
   const tls = String(previousSite ?? '').match(/\nserver \{\r?\n    listen 443 ssl;[\s\S]*$/)?.[0] || '';
-  return httpSite + tls;
+  // Older HTTPS blocks proxied redirected ACME requests to the application.
+  const upgraded = tls.replace(/(\nserver \{\r?\n    listen 443 ssl;[\s\S]*?)(?=\nserver \{|$)/g, block =>
+    block.includes('location ^~ /.well-known/acme-challenge/') ? block :
+      block.replace('    location / {', '    location ^~ /.well-known/acme-challenge/ { root ' + acmeRoot + '; }\n    location / {'));
+  return httpSite + upgraded;
 }
 
 export const UNMATCHED_TLS_DIR = '/etc/hostmgr/unmatched-tls';
@@ -229,4 +233,30 @@ function httpDetail(probe, hostname, defaultServerPresent) {
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function renderAdvancedNginx(input) {
+  if (typeof input !== 'string' || input.length > 4096) throw new Error('Nginx settings must be text up to 4096 characters.');
+  const time = /^[1-9]\d{0,3}s$/;
+  const toggle = /^(on|off)$/;
+  const rules = {
+    client_max_body_size: /^(?:0|[1-9]\d{0,5}[kKmM]?)$/,
+    client_body_timeout: time, client_header_timeout: time, send_timeout: time,
+    keepalive_timeout: /^(?:0|[1-9]\d{0,3}s)$/,
+    proxy_connect_timeout: time, proxy_read_timeout: time, proxy_send_timeout: time,
+    proxy_buffering: toggle, proxy_request_buffering: toggle, gzip: toggle,
+    gzip_comp_level: /^[1-9]$/, gzip_min_length: /^[1-9]\d{0,6}$/, server_tokens: toggle
+  };
+  const seen = new Set();
+  const lines = [];
+  for (const [index, raw] of input.split('\n').entries()) {
+    if (!raw.trim() || raw.trim().startsWith('#')) continue;
+    const parts = /^([a-z_]+)\s+([A-Za-z0-9]+);$/.exec(raw.trim());
+    if (!parts || !Object.hasOwn(rules, parts[1]) || !rules[parts[1]].test(parts[2]) || seen.has(parts[1])) {
+      throw new Error('Invalid or duplicate Nginx directive on line ' + (index + 1));
+    }
+    seen.add(parts[1]);
+    lines.push('    ' + parts[1] + ' ' + parts[2] + ';\n');
+  }
+  return lines.join('');
 }

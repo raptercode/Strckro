@@ -19,6 +19,7 @@ import {
 } from "./core/overlays.js";
 
 const modules = {
+  release: () => import("./screens/release.js"),
   workspace: () => import("./screens/workspace.js"),
   project: () => import("./screens/project.js"),
   infrastructure: () => import("./screens/infrastructure.js"),
@@ -251,6 +252,7 @@ async function go(
   }
   activeUrl = url.href;
   document.body.dataset.page = route.id;
+  shell.classList.toggle("project-shell", Boolean(route.slug && ["application", "logs", "project-form"].includes(route.id)));
   const webmail = route.id === "webmail";
   shell.classList.toggle("webmail-shell", webmail);
   const brand = shell.querySelector(".brand");
@@ -436,11 +438,8 @@ async function openSearch() {
       .concat(
         projects.map((p) => ({
           name: p.name,
-          path:
-            "/projects?search=" +
-            encodeURIComponent(p.slug) +
-            "#" +
-            encodeURIComponent(p.slug),
+          path: "/projects/" + encodeURIComponent(p.slug) + "/manage",
+          project: true,
           meta: p.organization || p.slug,
         })),
       );
@@ -452,7 +451,7 @@ async function openSearch() {
         .map((x) =>
           link(
             [h("strong", {}, x.name), h("small", {}, x.meta), icon("arrow")],
-            x.path,
+            x.path, "", x.project ? { target: "_blank", rel: "noopener", onclick: () => void d.close(true) } : {},
           ),
         ),
     );

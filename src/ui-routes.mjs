@@ -53,6 +53,8 @@ export function matchUiRoute(pathname, searchParams) {
   if (editReview) {
     return { page: 'projects', view: 'projects-new-review', params: { mode: 'edit', slug: editReview[1] } };
   }
+  const application = pathname.match(/^\/projects\/([a-z][a-z0-9-]{0,62})\/manage$/);
+  if (application) return { page: 'projects', view: 'projects', params: { slug: application[1] } };
   const logs = pathname.match(/^\/projects\/([a-z][a-z0-9-]{0,62})\/logs$/);
   if (logs) {
     return { page: 'projects', view: 'project-logs', params: { slug: logs[1] } };

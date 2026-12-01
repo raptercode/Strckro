@@ -40,22 +40,25 @@ import {
   ENVIRONMENT_MAX_BYTES,
 } from "../environment-editor.js";
 const pathFor = (p) => "/api/projects/" + encodeURIComponent(p.slug);
-export async function openProject(ctx, initial, initialTab = "deploy") {
-  const existing = document.querySelector(
-    `dialog.sheet[data-project="${CSS.escape(initial.slug)}"][open]`,
+export async function mount(ctx) {
+  const { projects } = await ctx.api.get("/api/projects");
+  if (!ctx.active()) return;
+  const initial = projects.find(item => item.slug === ctx.route.slug);
+  if (!initial) throw new Error("Application not found.");
+  const initialTab = ctx.route.url.searchParams.get("tab") || "deploy";
+  let project = initial, tabVersion = 0;
+  const meta = h("div", { class: "workspace-meta" });
+  const actions = h("div", { class: "actions" });
+  const body = h("div", { class: "stack" });
+  ctx.root.replaceChildren(
+    link("← Applications", "/projects", "text-button"),
+    h("header", { class: "panel-head" }, h("h1", {}, initial.name), actions),
+    meta, body,
   );
-  if (existing) {
-    existing.focus();
-    return;
-  }
-  let project = initial,
-    tabVersion = 0;
-  const d = ctx.dialog(initial.name, { sheet: true });
-  d.node.dataset.project = initial.slug;
   // The track and status stay in the header, whichever tab is open.
   const paintMeta = () => {
     const status = projectStatus(project);
-    d.meta.replaceChildren(
+    meta.replaceChildren(
       h(
         "div",
         { class: "track-block" },
@@ -115,6 +118,7 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
       "Storage",
       ctx.can("project.view", project) && project.runtime !== "docker-compose",
     ],
+    ["nginx", "Nginx", ctx.master() && !isWorker(project)],
     ["releases", "Releases", ctx.can("logs.read", project)],
     ["automation", "Automation", ctx.can("project.configure", project)],
     ["notifications", "Notifications", ctx.master()],
@@ -123,7 +127,7 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
     const list = await ctx.api.get("/api/projects", { force: true });
     const latest = list.projects.find((p) => p.slug === project.slug);
     if (latest) project = latest;
-    if (d.node.isConnected) paintMeta();
+    if (ctx.active()) paintMeta();
     listener?.(project);
     return project;
   };
@@ -139,18 +143,18 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
     if (watching) return;
     watching = true;
     const tick = async () => {
-      if (!d.node.open) {
+      if (!ctx.active()) {
         watching = false;
         return;
       }
       if (!document.hidden) await reloadProject().catch(() => {});
-      if (d.node.open && running()) {
+      if (ctx.active() && running()) {
         watchTimer = setTimeout(tick, 2000);
         return;
       }
       watching = false;
       document.dispatchEvent(new CustomEvent("strckro:projects-changed"));
-      if (announce && d.node.open) {
+      if (announce && ctx.active()) {
         announce = false;
         const summary = progressSummary(project);
         if (summary) ctx.toast(summary.label, summary.failed);
@@ -169,14 +173,15 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
       !force &&
       dirty &&
       !(await ctx.confirm(
-        "ทิ้งการแก้ไข ENV?",
+        "ทิ้งการแก้ไขที่ยังไม่บันทึก?",
         "ค่าที่ยังไม่บันทึกจะหายไป",
         "ทิ้งการแก้ไข",
       ))
     )
       return;
+    ctx.locate(ctx.route.url.pathname + "?tab=" + encodeURIComponent(id), { replace: true });
     dirty = false;
-    d.dirty(false);
+    ctx.dirty(false);
     secretCleanup();
     secretCleanup = () => {};
     listener = null;
@@ -193,7 +198,7 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
     skeleton(panes);
     try {
       const body = h("div", { class: "stack" });
-      const active = () => d.node.open && version === tabVersion;
+      const active = () => ctx.active() && version === tabVersion;
       if (id === "deploy")
         await deployPane(
           ctx,
@@ -206,13 +211,33 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
       if (id === "environment")
         secretCleanup = await environmentPane(ctx, project, body, (value) => {
           dirty = value;
-          d.dirty(value);
+          ctx.dirty(value);
         });
       if (id === "domains")
         await domainsPane(ctx, project, body, {
           reload: reloadProject,
           isOpen: active,
         });
+      if (id === "nginx") {
+        const editor = field("Advanced Nginx settings", "directives", {
+          type: "textarea", value: project.nginxDirectives || "", rows: 12,
+          placeholder: "client_max_body_size 32M;\nproxy_read_timeout 120s;",
+        });
+        editor.control.addEventListener("input", () => {
+          dirty = editor.control.value !== (project.nginxDirectives || "");
+          ctx.dirty(dirty);
+        });
+        body.append(form(async values => {
+          const result = await ctx.api.post(pathFor(project) + "/nginx", { directives: values.directives });
+          project = result.project;
+          dirty = false;
+          ctx.dirty(false);
+          ctx.toast(result.detail);
+        }, editor, h("details", { class: "disclosure" },
+          h("summary", {}, "Supported directives"),
+          h("p", {}, "Sizes: client_max_body_size. Timeouts in seconds: client_body_timeout, client_header_timeout, send_timeout, keepalive_timeout, proxy_connect_timeout, proxy_read_timeout, proxy_send_timeout. On/off: proxy_buffering, proxy_request_buffering, gzip, server_tokens. Integers: gzip_comp_level, gzip_min_length.")),
+          submit("Save Nginx settings")));
+      }
       if (id === "storage") await storagePane(ctx, project, body);
       if (id === "releases")
         releasePane(ctx, project, body, {
@@ -231,7 +256,7 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
         );
       if (active()) panes.replaceChildren(body);
     } catch (e) {
-      if (d.node.open && version === tabVersion)
+      if (ctx.active() && version === tabVersion)
         panes.replaceChildren(
           h("p", { class: "error", role: "alert" }, e.message),
           button("ลองอีกครั้ง", () => select(id, true)),
@@ -261,13 +286,13 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
     choices[next]?.focus();
     choices[next]?.click();
   });
-  d.body.append(tabs, panes);
-  d.onClosed = () => {
+  body.append(tabs, panes);
+  ctx.onDispose(() => {
     secretCleanup();
     clearTimeout(watchTimer);
     dirty = false;
-  };
-  d.actions.append(
+  });
+  actions.append(
     ctx.can("project.configure", project) &&
       link(
         "แก้ไขแอป",
@@ -297,9 +322,9 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
           )
             return;
           await ctx.api.delete(pathFor(project));
-          await d.close(true);
+          ctx.dirty(false);
           ctx.toast("ลบแอปแล้ว");
-          await ctx.reload();
+          await ctx.go("/projects", { replace: true, force: true });
         },
         "danger",
       ),
@@ -309,7 +334,7 @@ export async function openProject(ctx, initial, initialTab = "deploy") {
     true,
   );
   if (running()) watch();
-  return d;
+
 }
 async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
   const config = await ctx.api.get(pathFor(p) + "/deploy-configuration", {

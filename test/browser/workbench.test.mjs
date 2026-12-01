@@ -183,17 +183,38 @@ test("applications load only their API and navigation stays in the same document
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog").getByRole("searchbox");
   await search.fill("Alpha");
+  const popup = page.waitForEvent("popup");
   await page.keyboard.press("Enter");
-  await page.locator("dialog.sheet[open]").waitFor();
-  assert.equal(await page.getByRole("button", { name: "Restart app", exact: true }).count(), 0);
-  assert.equal(documents, 1);
-  await page.keyboard.press("Escape");
-  await page.locator("dialog.sheet").waitFor({ state: "hidden" });
+  const application = await popup;
+  await application.getByRole("heading", { name: "Alpha", exact: true }).waitFor();
+  assert.equal(await application.locator(".rail").isVisible(), false);
+  assert.match(application.url(), /\/projects\/alpha\/manage/);
+  await application.close();
+  assert.match(page.url(), /\/deployments$/);
   await page.goBack();
-  await page.locator("[data-screen=deployments][data-ready=true]").waitFor();
-  await page.goForward();
   await page.locator("[data-screen=projects][data-ready=true]").waitFor();
+  await page.goForward();
+  await page.locator("[data-screen=deployments][data-ready=true]").waitFor();
   assert.equal(documents, 1);
+});
+
+test("Applications open in a separate tab and Nginx settings survive reload", async t => {
+  const { page, go } = await fixture(t);
+  await go("/projects");
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "Alpha", exact: true }).click();
+  const app = await popup;
+  await app.getByRole("tab", { name: "Nginx", exact: true }).click();
+  const setting = app.getByRole("textbox", { name: "Advanced Nginx settings" });
+  await setting.fill("proxy_read_timeout 120s;");
+  await app.getByRole("button", { name: "Save Nginx settings" }).click();
+  await app.getByText("Saved for the next domain activation.").waitFor();
+  await app.reload();
+  await setting.waitFor();
+  assert.equal(await setting.inputValue(), "proxy_read_timeout 120s;");
+  assert.equal(await app.locator(".rail").isVisible(), false);
+  assert.match(page.url(), /\/projects$/);
+  await app.close();
 });
 
 test("Storage remains clickable when a live project's Deploy pane is taller than the sheet", async (t) => {
@@ -204,8 +225,7 @@ test("Storage remains clickable when a live project's Deploy pane is taller than
     project.deployment.activeReleaseId = "release-one";
   });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await go("/projects");
-  await page.getByRole("button", { name: "Alpha", exact: true }).click();
+  await go("/projects/alpha/manage");
   await page.getByRole("tab", { name: "Storage", exact: true }).click({ timeout: 5000 });
   await page.getByText("ใช้งานอยู่", { exact: true }).waitFor();
   await page.getByText("uploads", { exact: true }).waitFor();
@@ -213,18 +233,12 @@ test("Storage remains clickable when a live project's Deploy pane is taller than
 
 test("ENV rows retain filtered keys, preserve comments, save empty values, and protect unsaved dismissal", async (t) => {
   const { page, go, context, base } = await fixture(t);
-  await go("/projects");
-  await page.getByRole("button", { name: "Alpha", exact: true }).click();
+  await go("/projects/alpha/manage");
   await page.getByRole("tab", { name: "Environment", exact: true }).click();
   const editor = page.getByRole("textbox", { name: ".env document" });
   await editor.fill("invalid line");
-  await page
-    .locator("dialog.sheet .dialog-head")
-    .getByRole("button", { name: "ปิด", exact: true })
-    .click();
-  const guard = page.getByRole("dialog", {
-    name: "ทิ้งการแก้ไขที่ยังไม่บันทึก?",
-  });
+  await page.getByRole("tab", { name: "Domains", exact: true }).click();
+  const guard = page.getByRole("dialog", { name: "ทิ้งการแก้ไขที่ยังไม่บันทึก?" });
   await guard.getByRole("button", { name: "ยกเลิก", exact: true }).click();
   assert.equal(await editor.inputValue(), "invalid line");
   const original = (
@@ -589,8 +603,7 @@ test("first-run bootstrap creates an owner through the new authentication interf
 
 test("create-release action confirms once, updates the live inventory, and keeps notification hooks project-scoped", async (t) => {
   const { page, go, context, base } = await fixture(t);
-  await go("/projects");
-  await page.getByRole("button", { name: "Alpha", exact: true }).click();
+  await go("/projects/alpha/manage");
   await page
     .getByRole("button", { name: "Create release", exact: true })
     .click();
@@ -622,8 +635,7 @@ test("create-release action confirms once, updates the live inventory, and keeps
   });
   // Progress is one inline line; the log opens only when someone asks for it.
   assert.equal(await job.count(), 0);
-  if (!(await page.locator("dialog.sheet[open]").count()))
-    await page.getByRole("button", { name: "Alpha", exact: true }).click();
+  if (!page.url().includes("/projects/alpha/manage")) await go("/projects/alpha/manage");
   await page.getByRole("tab", { name: "Notifications", exact: true }).click();
   await page
     .getByRole("textbox", { name: "ชื่อ hook", exact: true })

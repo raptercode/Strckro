@@ -8,7 +8,7 @@ import { mountProjectStorage, storageStatus, validateStoragePath } from './proje
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, chown, copyFile, cp, lchown, lstat, mkdir, open, readFile, readdir, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { createDecipheriv, X509Certificate } from 'node:crypto';
+import { createDecipheriv, createHash, X509Certificate } from 'node:crypto';
 import { DatabaseSync } from './sqlite.mjs';
 import { nodeBin, nodeMajorForProject, nodeRuntimeEnvironment } from './node-versions.mjs';
 import { readNodePackageManager, assertPnpmAvailable, pnpmServiceStart, PNPM_PATH, PNPM_VERSION } from './node-package-manager.mjs';
@@ -16,7 +16,7 @@ import { withMaintenanceLease } from './maintenance-lock.mjs';
 import { parseWorkerServiceState, assertWorkerStable } from './worker-health.mjs';
 import { prepareWorkerActivation } from './worker-activation.mjs';
 import { updateStoredPassword } from './password-config.mjs';
-import { buildEdgeEvaluation, probeLoopbackHttp, probeLoopbackTls, publicEdgeResult, renderUnmatchedNginx, preserveManagedTlsForChallenge, UNMATCHED_TLS_DIR } from './nginx-edge.mjs';
+import { buildEdgeEvaluation, probeLoopbackHttp, probeLoopbackTls, publicEdgeResult, renderAdvancedNginx, renderUnmatchedNginx, preserveManagedTlsForChallenge, UNMATCHED_TLS_DIR } from './nginx-edge.mjs';
 import { resolvePublicDomainAddresses } from './domain-dns.mjs';
 import { MAIL_CONFIG_MARKER, MAIL_CONFIG_VERSION, MAIL_SENDER_LOGINS_MAP, MAIL_SUBMISSION_USERS_FILE, MailRequestError, assertOnlyFields, boundedInteger, buildMailPortPlan, renderDkimTables, renderDovecotConfiguration, renderMap, renderOpenDkimConfiguration, renderPostfixMain, renderPostfixMaster, renderSenderLoginMap, replacePasswdHash, submissionLogin, validDovecotHash, validateMailProjectSlug, validateMailboxPassword } from './mail-host-config.mjs';
 import { DELIVERY_HOURS_DEFAULT, DELIVERY_HOURS_MAX, DELIVERY_LIMIT_DEFAULT, DELIVERY_LIMIT_MAX, DELIVERY_LOG_LINES_MAX, createDeliveryCollector, createQueueSummary } from './mail-delivery-log.mjs';
@@ -107,7 +107,7 @@ async function dispatch(request) {
   if (request.operation === 'restart-project') return restartProject(request.slug, request.releaseId);
   if (request.operation === 'stop-project') return stopProject(request.slug);
   if (request.operation === 'start-project') return startProject(request.slug);
-  if (request.operation === 'sync-project-domains') return syncProjectDomains(request.slug, request.hosts);
+  if (request.operation === 'sync-project-domains') return syncProjectDomains(request.slug, request.hosts, request.nginxDirectives);
   if (request.operation === 'remove-project-domains') return removeProjectDomains(request.slug);
   if (request.operation === 'delete-project') return deleteProject(request.slug);
   if (request.operation === 'set-admin-password') return setAdminPassword(request.password);
@@ -916,9 +916,13 @@ async function rollbackFailedActivation(transaction, failure, environment) {
   }
 }
 
-async function syncProjectDomains(slug, hosts) {
+async function syncProjectDomains(slug, hosts, nginxDirectives) {
   const project = await loadProject(slug);
   if (!project.deployment?.activeReleaseId) throw new HelperError('No active release is available for domain sync.');
+  if (nginxDirectives !== undefined) {
+    renderAdvancedNginx(nginxDirectives);
+    project.nginxDirectives = nginxDirectives;
+  }
   if (hosts !== undefined) {
     if (!Array.isArray(hosts) || !hosts.length || hosts.length > 10 || hosts.some(host => !project.domains.hosts.includes(host))) throw new HelperError('Domain activation must use saved project domains.');
     project.domains.hosts = [...new Set(hosts.map(validateDomain))];
@@ -1278,14 +1282,26 @@ async function applyDomains(project) {
   const certificate = certificateName(project.slug);
   try {
     await mkdir(ACME_ROOT, { recursive: true, mode: 0o755 });
-    if (!(await canReuseProjectCertificate(certificate, project.domains.hosts))) {
-      await writeNginx(site, enabled, preserveManagedTlsForChallenge(renderHttpSite(project, ACME_ROOT), snapshot.site));
-      await testAndReloadNginx();
-      await issueCertificate(project);
+    const certificates = new Map();
+    const pending = [];
+    for (const host of project.domains.hosts) {
+      const individual = domainCertificateName(project.slug, host);
+      if (await canReuseProjectCertificate(individual, [host])) certificates.set(host, individual);
+      else if (await canReuseProjectCertificate(certificate, [host], true)) certificates.set(host, certificate);
+      else {
+        pending.push(host);
+        certificates.set(host, individual);
+      }
     }
-    await writeNginx(site, enabled, renderTlsSite(project, ACME_ROOT, certificate));
+    if (pending.length) {
+      await writeNginx(site, enabled, preserveManagedTlsForChallenge(renderHttpSite(project, ACME_ROOT), snapshot.site, ACME_ROOT));
+      await testAndReloadNginx();
+      for (const host of pending) await issueCertificate({ ...project, domains: { hosts: [host] } }, certificates.get(host));
+    }
+    await writeNginx(site, enabled, renderTlsSite(project, ACME_ROOT, certificates));
     await testAndReloadNginx();
-    await assertProjectEdge(project);
+    await Promise.all(project.domains.hosts.map(host =>
+      assertProjectEdge({ ...project, domains: { ...project.domains, hosts: [host] } })));
   } catch (error) {
     await restoreNginx(site, enabled, snapshot);
     throw error;
@@ -1385,7 +1401,7 @@ async function assertDomainsAreAvailable(hosts, site, enabled) {
   }
 }
 
-async function canReuseProjectCertificate(name, hosts) {
+async function canReuseProjectCertificate(name, hosts, allowAdditional = false) {
   const directory = `/etc/letsencrypt/live/${name}`;
   try {
     const [pem] = await Promise.all([readFile(`${directory}/fullchain.pem`), access(`${directory}/privkey.pem`)]);
@@ -1397,13 +1413,13 @@ async function canReuseProjectCertificate(name, hosts) {
     const names = certificate.subjectAltName ?? '';
     if (!/^DNS:[a-z0-9.-]+(?:, DNS:[a-z0-9.-]+)*$/i.test(names)) return false;
     const certifiedHosts = names.toLowerCase().split(', ').map(entry => entry.slice(4));
-    return certifiedHosts.length === hosts.length && hosts.every(host => certifiedHosts.includes(host));
+    return (allowAdditional || certifiedHosts.length === hosts.length) && hosts.every(host => certifiedHosts.includes(host));
   } catch {
     return false;
   }
 }
 
-async function issueCertificate(project) {
+async function issueCertificate(project, certificate) {
   const email = await acmeEmail();
   await Promise.all(project.domains.hosts.map(async host => {
     let dnsFailure;
@@ -1415,7 +1431,7 @@ async function issueCertificate(project) {
   }));
   // A project keeps its certificate name when domains are replaced or removed.
   // --expand only handles a strict superset of the previous certificate names.
-  const args = ['certonly', '--webroot', '--webroot-path', ACME_ROOT, '--non-interactive', '--agree-tos', '--email', email, '--keep-until-expiring', '--renew-with-new-domains', '--cert-name', certificateName(project.slug)];
+  const args = ['certonly', '--webroot', '--webroot-path', ACME_ROOT, '--non-interactive', '--agree-tos', '--email', email, '--keep-until-expiring', '--renew-with-new-domains', '--cert-name', certificate];
   for (const host of project.domains.hosts) args.push('-d', host);
   const deadline = Date.now() + 180_000;
   const retryDelayMs = 5_000;
@@ -1428,7 +1444,10 @@ async function issueCertificate(project) {
       });
       return;
     } catch (error) {
-      if (!error.commandOutput?.includes('Another instance of Certbot is already running.')) throw error;
+      if (!error.commandOutput?.includes('Another instance of Certbot is already running.')) {
+        const reason = error.commandOutput?.match(/^\s*Type:\s*([\w-]+)/m)?.[1];
+        throw new HelperError(`Certbot failed for ${project.domains.hosts[0]}${reason ? ' (' + reason + ')' : ''}. Check the ACME challenge on HTTP and HTTPS.`);
+      }
       if (attempt === 7 || Date.now() + retryDelayMs >= deadline) {
         throw new HelperError('Certbot is busy with another certificate operation. Retry once it finishes.', error.commandOutput);
       }
@@ -1449,9 +1468,18 @@ function renderHttpSite(project, acmeRoot) {
   return `# Managed by Dashboard Portal. Do not edit.\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name ${hosts};\n    location ^~ /.well-known/acme-challenge/ { root ${acmeRoot}; }\n    location / { return 308 https://$host$request_uri; }\n}\n`;
 }
 
-function renderTlsSite(project, acmeRoot, certificate) {
-  const hosts = project.domains.hosts.join(' ');
-  return `# Managed by Dashboard Portal. Do not edit.\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name ${hosts};\n    location ^~ /.well-known/acme-challenge/ { root ${acmeRoot}; }\n    location / { return 308 https://$host$request_uri; }\n}\n\nserver {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    server_name ${hosts};\n    ssl_certificate /etc/letsencrypt/live/${certificate}/fullchain.pem;\n    ssl_certificate_key /etc/letsencrypt/live/${certificate}/privkey.pem;\n    add_header X-Content-Type-Options "nosniff" always;\n    add_header Referrer-Policy "no-referrer" always;\n    location / {\n        proxy_pass http://127.0.0.1:${project.port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}\n`;
+function domainCertificateName(slug, hostname) {
+  const suffix = createHash('sha256').update(hostname).digest('hex').slice(0, 24);
+  return `hostmgr-domain-${slug}-${suffix}`;
+}
+
+function renderTlsSite(project, acmeRoot, certificates) {
+  const directives = renderAdvancedNginx(project.nginxDirectives ?? '');
+  const servers = project.domains.hosts.map(host => {
+    const certificate = certificates.get(host);
+    return `server {\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    server_name ${host};\n    ssl_certificate /etc/letsencrypt/live/${certificate}/fullchain.pem;\n    ssl_certificate_key /etc/letsencrypt/live/${certificate}/privkey.pem;\n${directives}    add_header X-Content-Type-Options "nosniff" always;\n    add_header Referrer-Policy "no-referrer" always;\n    location ^~ /.well-known/acme-challenge/ { root ${acmeRoot}; }\n    location / {\n        proxy_pass http://127.0.0.1:${project.port};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}\n`;
+  });
+  return renderHttpSite(project, acmeRoot) + '\n' + servers.join('\n');
 }
 
 async function writeNginx(site, enabled, content) {

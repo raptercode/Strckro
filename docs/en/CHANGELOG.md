@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.0 — 2026-12-01
+
+- Applications open in their own tab with project navigation. Verify requests a certificate per hostname and supports redirected HTTP-01 challenges on existing HTTPS routes. Masters can edit per-application Nginx timeouts, request sizes, buffering and compression.
+
 ## 1.3.1 — 2026-11-30
 
 - Separate mail administration at `/mail` from the Webmail reader at `/webmail`. Open Webmail in a new tab from the control panel or a mailbox, with its own header, folders and composer, without the server navigation.

@@ -156,3 +156,19 @@ test('readiness probes use fresh connections instead of a previous Nginx worker'
   for (let i = 0; i < 3; i++) await probeLoopbackHttp('app.example.test', { url });
   assert.equal(connections.size, 3);
 });
+
+test('old HTTPS routes serve redirected challenges during certificate issuance', async () => {
+  const { preserveManagedTlsForChallenge } = await import('../scripts/nginx-edge.mjs');
+  const old = '\nserver {\n    listen 443 ssl;\n    location / { proxy_pass http://127.0.0.1:3000; }\n}\n';
+  const upgraded = preserveManagedTlsForChallenge('http', old);
+  assert.match(upgraded, /location \^~ \/\.well-known\/acme-challenge\/ \{ root \/var\/lib\/hostmgr\/acme; \}/);
+  assert.equal(preserveManagedTlsForChallenge('http', upgraded), upgraded);
+});
+
+test('application Nginx settings accept scalar directives and reject extra configuration', async () => {
+  const { renderAdvancedNginx } = await import('../scripts/nginx-edge.mjs');
+  assert.equal(renderAdvancedNginx('gzip on;\nproxy_read_timeout 120s;'), '    gzip on;\n    proxy_read_timeout 120s;\n');
+  for (const input of ['unknown on;', 'gzip on; gzip off;', 'gzip on;\ngzip off;', 'proxy_read_timeout -1s;']) {
+    assert.throws(() => renderAdvancedNginx(input));
+  }
+});

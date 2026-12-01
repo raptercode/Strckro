@@ -23,7 +23,7 @@ import { activateRelease, appendReleaseEvent, beginDeployment, beginRollback, cr
 import { callHostHelper } from './helper-client.mjs';
 import { softwareUpdateStatus, updateConfiguration } from '../scripts/software-update.mjs';
 import { passwordFromEnvironment } from '../scripts/password-config.mjs';
-import { publicEdgeResult } from '../scripts/nginx-edge.mjs';
+import { publicEdgeResult, renderAdvancedNginx } from '../scripts/nginx-edge.mjs';
 import { createRenderer } from './render.mjs';
 import { matchUiRoute } from './ui-routes.mjs';
 import { METRIC_INTERVAL_MS, METRIC_RANGE_DAYS, METRIC_RETENTION_DAYS, collectHostMetrics, publicCurrentMetrics, publicMetricSample, validateMetricRangeDays } from './metrics.mjs';
@@ -456,6 +456,8 @@ export async function createApplication(options = {}) {
       if (request.method === 'PATCH' && envMatch) return await handleProjectEnvironmentPatch(request, response, envMatch[1]);
       if (request.method === 'GET' && envMatch) return await handleProjectEnvironmentRead(request, response, envMatch[1]);
       if (request.method === 'POST' && envMatch) return await handleProjectEnvironment(request, response, envMatch[1]);
+      const nginxMatch = url.pathname.match(/^\/api\/projects\/([a-z][a-z0-9-]{0,62})\/nginx$/);
+      if (request.method === 'POST' && nginxMatch) return await handleAdvancedNginx(request, response, nginxMatch[1]);
       const domainsCheckMatch = url.pathname.match(/^\/api\/projects\/([a-z][a-z0-9-]{0,62})\/domains\/check$/);
       if (request.method === 'POST' && domainsCheckMatch) return await handleProjectDomainCheck(request, response, domainsCheckMatch[1]);
       const domainsVerifyMatch = url.pathname.match(/^\/api\/projects\/([a-z][a-z0-9-]{0,62})\/domains\/verify$/);
@@ -2713,6 +2715,32 @@ export async function createApplication(options = {}) {
     } finally { domainMutations.delete(slug); }
   }
 
+  async function handleAdvancedNginx(request, response, slug) {
+    if (!requireSession(request, response, true)) return;
+    const { directives } = await readJson(request);
+    try { renderAdvancedNginx(directives); } catch (error) { throw new InputError(error.message); }
+    const project = findProject(store.snapshot(), slug);
+    if (project.serviceType === 'worker') throw new InputError('Workers do not use Nginx.');
+    if (domainMutations.has(slug) || store.snapshot().jobs.some(job => job.projectSlug === slug && ['queued', 'running'].includes(job.status))) {
+      throw new InputError('Wait for the current domain or deployment operation to finish.');
+    }
+    domainMutations.add(slug);
+    try {
+      const hosts = activeDomainHosts(project);
+      const apply = mode === 'host' && hosts.length && project.deployment?.activeReleaseId;
+      if (apply) {
+        const result = await projectDomainHelper(process.env.HOSTMGR_DEPLOY_HELPER_SOCKET,
+          { operation: 'sync-project-domains', slug, hosts, nginxDirectives: directives });
+        if (!result.ok) throw new InputError(result.error || 'Nginx configuration failed.');
+      }
+      await store.update(state => {
+        findProject(state, slug).nginxDirectives = directives;
+        appendAudit(state, { action: 'project.nginx', outcome: 'success', actor: 'owner', target: slug, detail: apply ? 'Applied Nginx settings' : 'Saved Nginx settings' });
+      });
+      return sendJson(response, 200, { project: publicProject(findProject(store.snapshot(), slug)), detail: apply ? 'Nginx settings applied.' : 'Saved for the next domain activation.' });
+    } finally { domainMutations.delete(slug); }
+  }
+
   async function handleProjectDomainVerify(request, response, slug) {
     if (!requireSession(request, response, true)) return;
     const project = findProject(store.snapshot(), slug);
@@ -2732,11 +2760,26 @@ export async function createApplication(options = {}) {
         target.domains.verification = { ...(target.domains.verification || {}), ...checks };
       });
       const eligible = targets.filter(host => ['ok', 'proxied'].includes(checks[host].status));
-      const active = activeDomainHosts(project).filter(host => project.domains.hosts.includes(host));
-      const activationHosts = [...new Set([...active, ...eligible])];
-      const domainSync = eligible.length
-        ? await syncSavedProjectDomains(slug, activationHosts)
-        : { status: 'pending', detail: 'ยังยืนยัน DNS ไม่ได้ ตั้ง record ตามรายการแล้วกด Verify อีกครั้ง โดเมนเดิมยังคงใช้งานได้' };
+      let active = activeDomainHosts(project).filter(host => project.domains.hosts.includes(host));
+      const failures = {};
+      let domainSync = { status: 'pending', detail: 'ตรวจ DNS แล้ว รอให้ DNS ชี้มาที่ host ก่อนเปิด TLS' };
+      for (const host of eligible) {
+        const selection = [...new Set([...active, host])];
+        domainSync = await syncSavedProjectDomains(slug, selection);
+        if (domainSync.status === 'synced') active = selection;
+        if (domainSync.status === 'failed') failures[host] = domainSync.detail;
+      }
+      if (Object.keys(failures).length) domainSync = { status: 'failed', detail: Object.values(failures).join('\n') };
+      else if (eligible.length < targets.length) domainSync = { status: 'pending', detail: 'ยังมีโดเมนรอยืนยัน DNS' };
+      await store.update(state => {
+        const domains = findProject(state, slug).domains;
+        domains.errorsByHost ??= {};
+        for (const host of targets) {
+          if (failures[host]) domains.errorsByHost[host] = failures[host];
+          else delete domains.errorsByHost[host];
+        }
+        domains.syncError = Object.values(domains.errorsByHost).join('\n') || null;
+      });
       return sendJson(response, 200, { ok: domainSync.status === 'synced', checks, domainSync, project: publicProject(findProject(store.snapshot(), slug)) });
     } finally { domainMutations.delete(slug); }
   }
