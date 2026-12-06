@@ -178,7 +178,7 @@ async function list(ws, mailbox) {
           { class: "mail-row-text" },
           deliveryOf(message) && deliveryBadge(deliveryOf(message)),
           h("b", {}, message.subject || "(ไม่มีหัวข้อ)"),
-          message.snippet && h("span", {}, ` — ${message.snippet}`),
+          message.snippet && h("span", { class: "mail-row-snippet" }, message.snippet),
         ),
         message.hasAttachments && h("span", { class: "mail-row-clip", title: "มีไฟล์แนบ" }, icon("clip")),
         h("time", { class: "mail-row-date", dateTime: message.date, title: formatMailDateLong(message.date) }, formatMailDate(message.date)),
@@ -418,9 +418,9 @@ const readerEmpty = () =>
     h("p", {}, "Select a message to read it"),
   );
 
-function messageBody(message, state, repaint) {
+function messageBody(message, state) {
   if (message.html && state.mode === "html") {
-    const frame = h("iframe", {
+    return h("iframe", {
       class: "mail-frame",
       title: "เนื้อหาอีเมล",
       // No allow-scripts and no allow-same-origin: the sender's markup is inert and
@@ -429,17 +429,6 @@ function messageBody(message, state, repaint) {
       referrerPolicy: "no-referrer",
       srcdoc: mailHtmlDocument(message.html, { images: state.images }),
     });
-    return [
-      hasRemoteContent(message.html) &&
-        !state.images &&
-        h(
-          "p",
-          { class: "notice mail-remote" },
-          "รูปและเนื้อหาจากภายนอกถูกปิดไว้ เพื่อไม่ให้ผู้ส่งรู้ว่าคุณเปิดอ่าน ",
-          button("แสดงรูป", () => { state.images = true; repaint(); }, "small"),
-        ),
-      h("div", { class: "mail-frame-card" }, frame),
-    ];
   }
   const text = message.text || "";
   return h(
@@ -515,6 +504,20 @@ async function reader(ws, mailbox) {
   const state = { mode: message.html ? "html" : "text", images: false };
   const manyRecipients = (message.to?.length || 0) + (message.cc?.length || 0) > 1;
   const body = h("div", { class: "mail-body" });
+  const remoteNotice = hasRemoteContent(message.html) && h(
+    "div",
+    { class: "mail-remote", hidden: true },
+    h("span", {}, "ซ่อนรูปภายนอกเพื่อความเป็นส่วนตัว"),
+    button(
+      "แสดงรูป",
+      () => {
+        state.images = true;
+        paintBody();
+        body.querySelector("iframe")?.focus();
+      },
+      "small",
+    ),
+  );
   const deliverySlot = h("section", { class: "mail-delivery", "aria-label": "Delivery", hidden: true });
   if (folder === "Sent") {
     ws.paintDelivery = () => {
@@ -524,7 +527,10 @@ async function reader(ws, mailbox) {
     };
     ws.paintDelivery();
   }
-  const paintBody = () => body.replaceChildren(messageBody(message, state, paintBody));
+  const paintBody = () => {
+    body.replaceChildren(messageBody(message, state));
+    if (remoteNotice) remoteNotice.hidden = state.mode !== "html" || state.images;
+  };
 
   pane.replaceChildren(
     h(
@@ -560,9 +566,10 @@ async function reader(ws, mailbox) {
       ),
       h("time", { class: "muted", dateTime: message.date }, formatMailDateLong(message.date)),
     ),
-    message.html &&
-      message.text &&
-      h(
+    message.html && (message.text || remoteNotice) && h(
+      "div",
+      { class: "mail-viewbar" },
+      message.text && h(
         "div",
         { class: "segmented mail-mode", role: "group", "aria-label": "รูปแบบการแสดงผล" },
         ...[["html", "ต้นฉบับ"], ["text", "ข้อความล้วน"]].map(([mode, label]) =>
@@ -582,6 +589,8 @@ async function reader(ws, mailbox) {
           ),
         ),
       ),
+      remoteNotice,
+    ),
     deliverySlot,
     body,
     message.attachments?.length > 0 &&

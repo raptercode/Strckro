@@ -199,7 +199,7 @@ export function replyDraft(message, self, mode = "reply", folder = "INBOX") {
 }
 
 export function hasRemoteContent(html) {
-  return /(?:src|background|poster)\s*=\s*["']?\s*https?:|url\(\s*["']?\s*https?:/i.test(
+  return /(?:\b(?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*["']?\s*)(?:https?:)?\/\//i.test(
     String(html || ""),
   );
 }
@@ -210,7 +210,18 @@ export function hasRemoteContent(html) {
  */
 export function mailHtmlDocument(html, { images = false } = {}) {
   const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${images ? " https:" : ""}; font-src data:`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><meta name="color-scheme" content="light"><style>html{background:#fff;color:#1c211e;font:14px/1.6 system-ui,-apple-system,"Segoe UI","Leelawadee UI","Noto Sans Thai",sans-serif;overflow-wrap:anywhere}body{margin:18px 20px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#1a56c4}blockquote{margin:0 0 0 .6em;padding-left:.9em;border-left:2px solid #cfd4d0;color:#4b544e}pre{white-space:pre-wrap}</style></head><body>${String(html || "")}</body></html>`;
+  // The CSP blocks the requests; hide the browser's broken-image placeholders.
+  const blockedImages = images ? "" : 'img[src]:not([src^="data:" i]), img[srcset]:not([src], [srcset^="data:" i]) { display: none !important }';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><meta name="color-scheme" content="light"><style>
+    html { background: #fff; color: #1c211e; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Leelawadee UI", "Noto Sans Thai", sans-serif; overflow-wrap: anywhere }
+    body { margin: clamp(12px, 3vw, 24px) }
+    img { max-width: 100%; height: auto }
+    table { max-width: 100% }
+    a { color: #1a56c4 }
+    blockquote { margin: 0 0 0 .6em; padding-left: .9em; border-left: 2px solid #cfd4d0; color: #4b544e }
+    pre { white-space: pre-wrap }
+    ${blockedImages}
+  </style></head><body>${String(html || "")}</body></html>`;
 }
 
 // Text split into plain pieces and http(s) links, for a message without HTML.

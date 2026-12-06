@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.4.1 — 2026-12-06
+
+- Give the Webmail reader a clearer subject and sender header and a single frame for the message. Show Inbox previews on their own line in narrow layouts and strip stray HTML and CSS from previews.
+- Hide broken placeholders for blocked external images. Readers can still choose to show external images for the open message or switch to plain text.
+
 ## 1.4.0 — 2026-12-01
 
 - Applications open in their own tab with project navigation. Verify requests a certificate per hostname and supports redirected HTTP-01 challenges on existing HTTPS routes. Masters can edit per-application Nginx timeouts, request sizes, buffering and compression.

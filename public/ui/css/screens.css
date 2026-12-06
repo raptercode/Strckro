@@ -865,6 +865,9 @@ a.stat:hover::after {
 .mail-row-text span {
   color: var(--ink-3);
 }
+.mail-row-snippet::before {
+  content: " · ";
+}
 .mail-row.unread .mail-row-who,
 .mail-row.unread .mail-row-text b {
   font-weight: 650;
@@ -901,7 +904,7 @@ a.stat:hover::after {
 .mail-star.on .i {
   fill: currentColor;
 }
-/* Two lines: sender and time, then subject and snippet. Used wherever the
+/* Stack sender, subject, and snippet. Used wherever the
    list is narrow: beside the reader, and alone on a phone. */
 @container mail (min-width: 1100px) or (max-width: 760px) {
   .mail-row {
@@ -933,6 +936,15 @@ a.stat:hover::after {
     grid-column: 1 / -1;
     grid-row: 2;
   }
+  .mail-row-snippet {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12.5px;
+  }
+  .mail-row-snippet::before {
+    content: none;
+  }
   /* The actions take the place of the date and clip on the first line while
      the row is hovered, so they never cover the snippet. */
   .mail-row-actions {
@@ -962,9 +974,12 @@ a.stat:hover::after {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
-  padding: 22px 28px 26px;
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 28px clamp(20px, 3vw, 40px) 28px;
 }
 .mail-reader > * {
   flex: none;
@@ -972,14 +987,16 @@ a.stat:hover::after {
 .mail-reader-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 14px;
 }
 .mail-subject {
-  flex: 1 1 320px;
-  font: 600 21px/1.35 var(--font-display);
-  letter-spacing: -0.01em;
+  flex: 1 1 270px;
+  min-width: 0;
+  margin: 0;
+  font: 650 clamp(21px, 2vw, 28px)/1.22 var(--font-display);
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 .mail-meta {
@@ -994,10 +1011,9 @@ a.stat:hover::after {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid var(--rule-strong);
   border-radius: 50%;
-  background: var(--paper-sunk);
-  color: var(--ink-2);
+  background: var(--signal-wash);
+  color: var(--signal-text);
   font: 600 13px var(--font-display);
 }
 .mail-meta-text {
@@ -1006,13 +1022,20 @@ a.stat:hover::after {
 }
 .mail-meta-text small {
   display: block;
+  margin-top: 2px;
 }
 .mail-meta time {
   font-size: 12.5px;
   white-space: nowrap;
 }
-.mail-mode {
-  align-self: flex-start;
+.mail-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
 }
 .mail-reader > .mail-body {
   flex: 1 0 auto;
@@ -1020,34 +1043,29 @@ a.stat:hover::after {
 .mail-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
 }
 .mail-remote {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px 10px;
+  color: var(--ink-2);
+  font-size: 12px;
 }
-/* The sender's markup stays in its own white page, whatever the theme. It
-   takes whatever height the reading pane has left. */
-.mail-frame-card {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  background: var(--paper-sunk);
+.mail-remote[hidden] {
+  display: none;
+}
+.mail-viewbar:has(> .mail-remote[hidden]:only-child) {
+  display: none;
 }
 .mail-frame {
   display: block;
   flex: 1 1 auto;
   width: 100%;
-  min-height: 420px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--r-sm);
+  min-height: min(400px, 55dvh);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
   background: #fff;
 }
 .mail-text {
@@ -1504,6 +1522,9 @@ a.stat:hover::after {
   .mail-meta time {
     grid-column: 2;
     white-space: normal;
+  }
+  .mail-viewbar {
+    justify-content: flex-start;
   }
   .mail-row-actions {
     display: none;

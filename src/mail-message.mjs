@@ -307,8 +307,8 @@ const ENTITIES = Object.freeze({ nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"
 
 export function htmlToText(html) {
   return String(html ?? '')
-    .replace(/<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|tr|li|h[1-6]|blockquote|table)\s*>/gi, '\n')
     .replace(/<[^>]*>/g, '')
@@ -355,7 +355,12 @@ export function summarizeMessage(headerBytes, bodyBytes = Buffer.alloc(0)) {
   try {
     const content = extractContent(root);
     attachments ||= content.attachments.length > 0;
-    snippet = content.text.replace(/\ufffd+$/, '').replace(/\s+/g, ' ').trim().slice(0, SNIPPET_CHARS);
+    // Some senders put HTML in the plain-text alternative. Only clean the
+    // preview when it starts with document markup, leaving ordinary text intact.
+    const text = /^\s*(?:<!doctype\s+html\b|<(?:html|head|body|style)\b)/i.test(content.text)
+      ? htmlToText(content.text)
+      : content.text;
+    snippet = text.replace(/\ufffd+$/, '').replace(/\s+/g, ' ').trim().slice(0, SNIPPET_CHARS);
   } catch { /* A preview must never make the list fail. */ }
   return { ...envelope(root.headers), snippet, hasAttachments: attachments };
 }
