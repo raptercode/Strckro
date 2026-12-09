@@ -265,6 +265,7 @@
 .webmail-shell .global-create,
 .webmail-shell .connection { display: none; }
 .webmail-shell .webmail-control { display: inline-flex; }
+.mailbox-session .webmail-control { display: none; }
 .webmail-shell .head-actions { margin-left: auto; }
 @media (max-width: 760px) {
   .webmail-shell .webmail-control > span { display: none; }

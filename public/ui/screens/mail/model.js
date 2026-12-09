@@ -67,6 +67,7 @@ export function mailLocation(input) {
   const offset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
   return {
     view: VIEWS.includes(view) ? view : "inbox",
+    ...(url.searchParams.get("account") === "1" ? { account: true } : {}),
     box: url.searchParams.get("box") || "",
     folder: url.searchParams.get("folder") || "INBOX",
     offset: Number.isInteger(offset) && offset > 0 ? offset : 0,
@@ -77,6 +78,7 @@ export function mailHref(location = {}) {
   const params = new URLSearchParams();
   if (VIEWS.includes(location.view)) params.set("view", location.view);
   else {
+    if (location.account) params.set("account", "1");
     if (location.box) params.set("box", location.box);
     if (location.folder && location.folder !== "INBOX")
       params.set("folder", location.folder);
@@ -240,18 +242,15 @@ export function linkify(text) {
   return parts;
 }
 
-const PASSWORD_ALPHABET =
-  "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_";
+const PASSWORD_GROUPS = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "-_"];
 export function generatePassword(length = 20, random = globalThis.crypto) {
-  const bytes = random.getRandomValues(new Uint8Array(length * 2));
-  let password = "";
-  for (const byte of bytes) {
-    // Reject the bytes that would favour the first letters of the alphabet.
-    if (byte >= 256 - (256 % PASSWORD_ALPHABET.length)) continue;
-    password += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length];
-    if (password.length === length) break;
-  }
-  return password.padEnd(length, "x");
+  const byte = new Uint8Array(1);
+  const choose = (alphabet) => {
+    do { random.getRandomValues(byte); } while (byte[0] >= 256 - (256 % alphabet.length));
+    return alphabet[byte[0] % alphabet.length];
+  };
+  const alphabet = PASSWORD_GROUPS.join("");
+  return Array.from({ length }, (_, index) => choose(PASSWORD_GROUPS[index] || alphabet)).join("");
 }
 
 // ---- Reader craft: filters, shortcuts and what to open after a delete. ----

@@ -29,7 +29,7 @@ const modules = {
   auth: () => import("./screens/auth.js"),
 };
 const host = document.querySelector("#strckro");
-const state = { session: null, access: null };
+const state = { session: null, access: null, mailboxSession: null };
 let generation = 0,
   dispose = () => {},
   beforeLeave = null,
@@ -51,6 +51,14 @@ const api = createApi({
       api.clear();
       void start();
     }
+  },
+});
+const mailboxApi = createApi({
+  onUnauthorized: () => {
+    if (!state.mailboxSession) return;
+    state.mailboxSession = null;
+    mailboxApi.clear();
+    void start();
   },
 });
 installFeedback();
@@ -154,8 +162,14 @@ const shell = h(
             ))
           )
             return;
-          await api.post("/api/logout");
-          api.clear();
+          if (state.mailboxSession) {
+            await mailboxApi.post("/api/webmail/logout");
+            mailboxApi.clear();
+            state.mailboxSession = null;
+          } else {
+            await api.post("/api/logout");
+            api.clear();
+          }
           state.access = null;
           state.session = null;
           await start();
@@ -214,7 +228,9 @@ function drawNavigation(route) {
       h("small", {}, "Self-hosted"),
     ),
   );
-  const email = state.access?.user?.email || "";
+  const email = state.mailboxSession
+    ? `${state.mailboxSession.localPart}@${state.mailboxSession.domain}`
+    : state.access?.user?.email || "";
   identity.textContent = (email.trim()[0] || "?").toUpperCase();
   identity.title = email;
   identity.setAttribute("aria-label", email || "Account");
@@ -235,7 +251,11 @@ async function go(
   if (!force && beforeLeave && !(await beforeLeave())) return false;
   if (!(await closeDialogs())) return false;
   const route = routeFor(url);
-  if (route.master && state.access?.user?.role !== "master")
+  if (state.mailboxSession && route.id !== "webmail") {
+    location.assign(url.href);
+    return;
+  }
+  if (route.master && state.access?.user?.role !== "master" && !state.mailboxSession)
     return go("/projects", { replace: true, force: true });
   dispose();
   beforeLeave = null;
@@ -255,9 +275,10 @@ async function go(
   shell.classList.toggle("project-shell", Boolean(route.slug && ["application", "logs", "project-form"].includes(route.id)));
   const webmail = route.id === "webmail";
   shell.classList.toggle("webmail-shell", webmail);
+  shell.classList.toggle("mailbox-session", Boolean(state.mailboxSession));
   const brand = shell.querySelector(".brand");
   brand.querySelector("strong").replaceChildren(webmail ? "strckro mail" : "strckro", h("i", {}, "."));
-  brand.setAttribute("href", webmail ? "/webmail" : "/");
+  brand.setAttribute("href", state.mailboxSession ? "/webmail?account=1" : webmail ? "/webmail" : "/");
   brand.setAttribute("aria-label", webmail ? "Strckro Mail" : "Strckro");
   drawNavigation(route);
   const root = h("section", { class: "screen", "data-screen": route.id });
@@ -279,7 +300,7 @@ async function go(
   const ctx = {
     root,
     route,
-    api,
+    api: state.mailboxSession ? mailboxApi : api,
     state,
     go,
     toast,
@@ -381,6 +402,34 @@ async function start() {
     }
     const session = await api.get("/api/session", { force: true, ttl: 0 });
     state.session = session;
+    const route = routeFor(location.href);
+    if (route.id === "webmail" && (route.url.searchParams.get("account") === "1" || session.user?.role !== "master")) {
+      const { mailbox } = await mailboxApi.get("/api/webmail/session", { force: true, ttl: 0 });
+      state.mailboxSession = mailbox;
+      state.access = null;
+      if (mailbox) {
+        if (route.url.searchParams.get("account") !== "1") {
+          route.url.searchParams.set("account", "1");
+        }
+        host.replaceChildren(shell);
+        await go(route.url.href, { replace: true, force: true });
+      } else {
+        dispose();
+        beforeLeave = null;
+        const root = h("div", { id: "auth-root" });
+        host.replaceChildren(root);
+        const auth = await modules.auth();
+        auth.mailboxLogin({
+          root, api: mailboxApi,
+          onSuccess: async () => {
+            authenticating = false;
+            await start();
+          },
+        });
+      }
+      return;
+    }
+    state.mailboxSession = null;
     if (!session.authenticated || session.bootstrapRequired) {
       dispose();
       beforeLeave = null;

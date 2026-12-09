@@ -108,6 +108,8 @@ shows sender markup only inside a sandboxed frame. Sending is an SMTP submission
 to the host's own Postfix on loopback. See
 [ADR 0033](../adr/0033-mail-domains-apply-at-once-and-the-portal-reads-mailboxes.md).
 
+Mailbox sign-in uses Dovecot credentials and a session limited to one mailbox. The Master can set a sending policy that applies to Webmail and authenticated SMTP submission. [ADR 0036](../adr/0036-mailbox-sessions-and-sending-policy.md)
+
 Notification hooks are stored with their endpoint encrypted in the same vault
 as repository credentials. A completed or failed deployment may post a
 provider-aware payload (Discord, Google Chat, Slack, or generic HTTPS webhook)

@@ -8,7 +8,7 @@ import { mountProjectStorage, storageStatus, validateStoragePath } from './proje
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, chown, copyFile, cp, lchown, lstat, mkdir, open, readFile, readdir, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { createDecipheriv, createHash, X509Certificate } from 'node:crypto';
+import { createDecipheriv, createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { DatabaseSync } from './sqlite.mjs';
 import { nodeBin, nodeMajorForProject, nodeRuntimeEnvironment } from './node-versions.mjs';
 import { readNodePackageManager, assertPnpmAvailable, pnpmServiceStart, PNPM_PATH, PNPM_VERSION } from './node-package-manager.mjs';
@@ -18,7 +18,7 @@ import { prepareWorkerActivation } from './worker-activation.mjs';
 import { updateStoredPassword } from './password-config.mjs';
 import { buildEdgeEvaluation, probeLoopbackHttp, probeLoopbackTls, publicEdgeResult, renderAdvancedNginx, renderUnmatchedNginx, preserveManagedTlsForChallenge, UNMATCHED_TLS_DIR } from './nginx-edge.mjs';
 import { resolvePublicDomainAddresses } from './domain-dns.mjs';
-import { MAIL_CONFIG_MARKER, MAIL_CONFIG_VERSION, MAIL_SENDER_LOGINS_MAP, MAIL_SUBMISSION_USERS_FILE, MailRequestError, assertOnlyFields, boundedInteger, buildMailPortPlan, renderDkimTables, renderDovecotConfiguration, renderMap, renderOpenDkimConfiguration, renderPostfixMain, renderPostfixMaster, renderSenderLoginMap, replacePasswdHash, submissionLogin, validDovecotHash, validateMailProjectSlug, validateMailboxPassword } from './mail-host-config.mjs';
+import { MAIL_CONFIG_MARKER, MAIL_CONFIG_VERSION, MAIL_SENDER_LOGINS_MAP, MAIL_SUBMISSION_POLICY_MAP, MAIL_SUBMISSION_USERS_FILE, MailRequestError, assertOnlyFields, boundedInteger, buildMailPortPlan, renderDkimTables, renderDovecotConfiguration, renderMap, renderOpenDkimConfiguration, renderPostfixMain, renderPostfixMaster, renderSenderLoginMap, replacePasswdHash, submissionLogin, validDovecotHash, validateMailProjectSlug, validateMailboxPassword } from './mail-host-config.mjs';
 import { DELIVERY_HOURS_DEFAULT, DELIVERY_HOURS_MAX, DELIVERY_LIMIT_DEFAULT, DELIVERY_LIMIT_MAX, DELIVERY_LOG_LINES_MAX, createDeliveryCollector, createQueueSummary } from './mail-delivery-log.mjs';
 import { MAIL_MESSAGE_MAX_BYTES, MaildirError, appendMailMessage, deleteMailMessage, flagMailMessage, listMailFolders, listMailMessages, moveMailMessage, readMailMessage } from './maildir-store.mjs';
 
@@ -117,6 +117,8 @@ async function dispatch(request) {
   if (request.operation === 'inspect-project-edge') return inspectProjectEdge(request.slug, request.hostname);
   if (request.operation === 'mail-port-readiness') return mailPortReadiness();
   if (request.operation === 'configure-mail') return configureMail();
+  if (request.operation === 'authenticate-mailbox') return authenticateMailbox(request);
+  if (request.operation === 'sync-mail-submission-policy') return syncMailSubmissionPolicy();
   if (request.operation === 'create-mailbox') return createMailbox(request.domain, request.localPart, request.password);
   if (request.operation === 'delete-mailbox') return deleteMailbox(request.domain, request.localPart);
   if (request.operation === 'remove-mail-domain') return removeMailDomain(request.domain, request.force === true);
@@ -379,6 +381,56 @@ async function configureMail() {
   return { inbound: plan.inbound, externalReachability: plan.externalReachability, notice: certificateNotice, configVersion: MAIL_CONFIG_VERSION };
 }
 
+async function authenticateMailbox(request) {
+  assertOnlyFields(request, ['operation', 'domain', 'localPart', 'password']);
+  await assertMailInstallation();
+  const address = `${validateMailLocalPart(request.localPart)}@${validateMailDomain(request.domain)}`;
+  const password = request.password;
+  if (typeof password !== 'string' || !password.length || password.length > 128 || /[\r\n\0]/.test(password)) {
+    return { authenticated: false };
+  }
+  try {
+    await run('/usr/bin/doveadm', ['auth', 'test', '-x', 'service=imap', address], {
+      input: `${password}\n`, timeout: 10_000, failure: 'Mailbox authentication unavailable.'
+    });
+    return { authenticated: true };
+  } catch (error) {
+    if (error.commandOutput?.includes(' auth failed')) return { authenticated: false };
+    throw new HelperError('Mailbox authentication unavailable.');
+  }
+}
+
+let submissionPolicyWrite = Promise.resolve();
+function writeMailSubmissionPolicy() {
+  const write = async () => {
+    const { mailboxes } = await readManagedMailState();
+    const entries = mailboxes.filter((item) => item.sendEnabled === false)
+      .map((item) => `${item.localPart}@${item.domain} REJECT Sending is disabled for this mailbox`);
+    // Build the hash database beside its final path and replace it atomically.
+    const temporary = `${MAIL_SUBMISSION_POLICY_MAP}.${randomUUID()}`;
+    try {
+      await writeFile(temporary, renderMap(entries), { mode: 0o644 });
+      await rebuildPostfixMap(temporary);
+      await rename(`${temporary}.db`, `${MAIL_SUBMISSION_POLICY_MAP}.db`);
+      await rename(temporary, MAIL_SUBMISSION_POLICY_MAP);
+    } finally {
+      await rm(temporary, { force: true });
+      await rm(`${temporary}.db`, { force: true });
+    }
+  };
+  submissionPolicyWrite = submissionPolicyWrite.then(write, write);
+  return submissionPolicyWrite;
+}
+
+async function syncMailSubmissionPolicy() {
+  await assertMailInstallation();
+  const master = await readFile('/etc/postfix/master.cf', 'utf8');
+  if (!master.includes(MAIL_CONFIG_MARKER)) throw new HelperError('Apply the mail configuration again before changing mailbox policy.');
+  await writeMailSubmissionPolicy();
+  await run('/usr/bin/systemctl', ['reload', 'postfix'], { failure: 'Postfix could not reload the mailbox policy.' });
+  return {};
+}
+
 async function createMailbox(domain, localPart, password) {
   await assertMailInstallation();
   const mail = await readManagedMailState();
@@ -405,6 +457,7 @@ async function createMailbox(domain, localPart, password) {
   await chmod(MAIL_USERS, 0o640);
   await addMailboxMap(address);
   await writeSenderLoginMap(mail);
+  await writeMailSubmissionPolicy();
   const home = join(domainRoot, safeLocalPart);
   await mkdir(join(home, 'Maildir'), { recursive: true, mode: 0o750 });
   await chown(home, vmail.uid, vmail.gid);
@@ -759,6 +812,7 @@ async function writeMailMaps(mail) {
   const logins = new Set((mail.submissionCredentials ?? []).map((item) => item.login));
   await writeDovecotFile(MAIL_SUBMISSION_USERS, renderMap((await readTextOrEmpty(MAIL_SUBMISSION_USERS)).split('\n').filter((line) => line && logins.has(line.split(':', 1)[0]))));
   await writeSenderLoginMap(mail);
+  await writeMailSubmissionPolicy();
 }
 
 async function preserveUsersFor(mailboxes) {

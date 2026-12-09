@@ -23,6 +23,8 @@ export async function mount(ctx) {
 async function workspace(ctx) {
   const webmail = ctx.route.id === "webmail";
   const location = mailLocation(ctx.route.url);
+  const account = webmail ? ctx.state.mailboxSession : null;
+  if (account) Object.assign(location, { view: "inbox", account: true, box: account.id });
   // Keep old mailbox bookmarks working after moving the reader to /webmail.
   if (!webmail && location.view === "inbox" &&
       ["box", "folder", "message", "offset"].some((key) => ctx.route.url.searchParams.has(key))) {
@@ -32,7 +34,9 @@ async function workspace(ctx) {
     return ctx.go(mailHref(location), { replace: true });
   }
   if (!webmail && location.view === "inbox") location.view = "domains";
-  const data = await ctx.api.get("/api/mail", { ttl: 0, force: true });
+  const data = account
+    ? { mail: { domains: [], mailboxes: [account], configure: { status: "configured" } } }
+    : await ctx.api.get("/api/mail", { ttl: 0, force: true });
   if (!ctx.active()) return;
   if (data.mail.configure?.status !== "configured") {
     ctx.root.replaceChildren(
@@ -73,6 +77,9 @@ async function workspace(ctx) {
   const ws = {
     ctx,
     data,
+    account,
+    mailboxPath: (id) => `/api/${account ? "webmail" : "mail"}/mailboxes/${id}`,
+    readOnly: () => Boolean(account && account.sendEnabled === false),
     main,
     folders: [],
     location,
@@ -169,11 +176,11 @@ async function workspace(ctx) {
     const alert = unhealthy ? `${unhealthy} โดเมนยังตั้ง DNS ไม่ครบ` : "";
     // Counts are refreshed in the background. Rebuilding identical links would
     // swallow a click that lands between a press and its release.
-    const signature = JSON.stringify([view, folder, mailbox?.id, mail.mailboxes.map((box) => box.id), ws.folders, unhealthy]);
+    const signature = JSON.stringify([view, folder, mailbox?.id, mail.mailboxes, ws.folders, unhealthy]);
     if (signature === painted) return;
     painted = signature;
     side.replaceChildren(
-      h(
+      mailbox?.sendEnabled !== false && h(
         "button",
         {
           type: "button",
@@ -197,7 +204,12 @@ async function workspace(ctx) {
               h("option", { value: box.id, selected: box.id === mailbox?.id }, `${box.localPart}@${box.domain}`),
             ),
           )
-        : mailbox && h("p", { class: "mail-account-name", title: "Mailbox" }, `${mailbox.localPart}@${mailbox.domain}`),
+        : mailbox && h(
+            "div",
+            { class: account ? "mail-account-active" : "" },
+            h("p", { class: "mail-account-name", title: `${mailbox.localPart}@${mailbox.domain}` }, `${mailbox.localPart}@${mailbox.domain}`),
+            account?.sendEnabled === false && h("small", { class: "muted" }, "อ่านอย่างเดียว"),
+          ),
       h(
         "nav",
         { class: "mail-nav", "aria-label": "Folders" },
@@ -209,7 +221,7 @@ async function workspace(ctx) {
           }),
         ),
       ),
-      h(
+      !account && h(
         "nav",
         { class: "mail-nav mail-nav-foot", "aria-label": "Settings" },
         link([icon("settings"), h("span", {}, "Mail settings")], "/mail", "mail-nav-item", { target: "_blank", rel: "noopener" }),

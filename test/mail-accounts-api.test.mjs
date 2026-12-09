@@ -42,6 +42,45 @@ async function sandbox(t) {
   return { app, base, headers, call, post, hello, support };
 }
 
+test('mailbox sessions stay scoped and honor live policy and password resets', async (t) => {
+  const { base, call, headers, hello, support, post } = await sandbox(t);
+  const email = 'hello@example.test';
+  const signIn = (password) => fetch(base + '/api/webmail/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password })
+  });
+  assert.equal((await signIn('incorrect')).status, 401);
+  const signedIn = await signIn('Mailbox-Pass-1!');
+  assert.equal(signedIn.status, 200);
+  const cookieHeader = signedIn.headers.get('set-cookie');
+  assert.match(cookieHeader, /HttpOnly; SameSite=Strict; Path=\/api\/webmail\//);
+  const cookie = cookieHeader.split(';')[0];
+  const { body: session } = await request(base, '/api/webmail/session', { cookie });
+  const access = { cookie, 'content-type': 'application/json', 'x-csrf-token': session.csrfToken };
+  const mailbox = `/api/webmail/mailboxes/${hello.id}`;
+  const admin = `/api/mail/mailboxes/${hello.id}`;
+  assert.equal(session.mailbox.id, hello.id);
+  assert.equal((await request(base, '/api/mail', access)).status, 401);
+  assert.equal((await request(base, `/api/webmail/mailboxes/${support.id}/folders`, access)).status, 404);
+  assert.equal((await request(base, `${mailbox}/folders`, headers)).status, 401);
+  assert.equal((await request(base, mailbox, access, 'PATCH', { sendEnabled: false })).status, 404);
+  const message = { to: email, subject: 'Account test', text: 'A message from the same mailbox' };
+  assert.equal((await request(base, `${mailbox}/send`, { cookie }, 'POST', message)).status, 403);
+  assert.equal((await request(base, `${mailbox}/send`, access, 'POST', message)).status, 200);
+  assert.equal((await call('PATCH', admin, { sendEnabled: false })).status, 200);
+  const { body: page } = await request(base, `${mailbox}/messages`, access);
+  const item = `${mailbox}/messages/${encodeURIComponent(page.messages[0].id)}`;
+  assert.equal((await request(base, item, access)).body.message.subject, message.subject);
+  assert.equal((await request(base, `${item}/flags`, access, 'POST', { seen: true })).status, 403);
+  assert.equal((await request(base, `${mailbox}/send`, access, 'POST', message)).status, 403);
+  assert.equal((await call('POST', `${admin}/send`, message)).status, 403);
+  assert.equal((await call('PATCH', admin, { sendEnabled: true })).status, 200);
+  assert.equal((await request(base, `${mailbox}/send`, access, 'POST', message)).status, 200);
+  await post(`${admin}/password`, { password: 'New-Mailbox-Pass-2!' });
+  assert.equal((await request(base, `${mailbox}/folders`, access)).status, 401);
+  assert.equal((await signIn('Mailbox-Pass-1!')).status, 401);
+  assert.equal((await signIn('New-Mailbox-Pass-2!')).status, 200);
+});
+
 async function asMember(app, base) {
   const organizationId = randomUUID();
   const userId = randomUUID();
@@ -203,6 +242,31 @@ async function host(t, { reply = () => ({ ok: true }), configure = {} } = {}) {
   const call = (method, path, body) => request(started.base, path, method === 'GET' ? { cookie: headers.cookie } : headers, method, method === 'GET' ? undefined : (body ?? {}));
   return { ...started, headers, requests, mailbox, call };
 }
+
+test('host mailbox sign-in reuses Dovecot credentials and a failed SMTP policy update restores the prior rule', async (t) => {
+  const policies = [];
+  const { base, mailbox, call, requests } = await host(t, {
+    reply: (input, app) => {
+      if (input.operation === 'authenticate-mailbox') return { ok: true, authenticated: true };
+      if (input.operation === 'sync-mail-submission-policy') {
+        const enabled = app.store.snapshot().mail.mailboxes[0].sendEnabled;
+        policies.push(enabled);
+        if (!enabled) return { ok: false, error: 'Could not rebuild map.' };
+      }
+      return { ok: true };
+    }
+  });
+  const signedIn = await fetch(base + '/api/webmail/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'hello@example.test', password: 'Existing-Mailbox-9!' })
+  });
+  assert.equal(signedIn.status, 200);
+  assert.deepEqual(requests[0], { operation: 'authenticate-mailbox', domain: 'example.test', localPart: 'hello', password: 'Existing-Mailbox-9!' });
+  assert.equal((await call('PATCH', `/api/mail/mailboxes/${mailbox.id}`, { sendEnabled: false })).status, 400);
+  assert.deepEqual(policies, [false, true]);
+  const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  assert.equal((await request(base, '/api/webmail/session', { cookie })).body.mailbox.sendEnabled, true);
+});
 
 test('on a host the password, delivery and queue requests carry only typed fields', async (t) => {
   const hostile = {

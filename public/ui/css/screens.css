@@ -479,6 +479,19 @@ a.stat:hover::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mail-account-active {
+  flex: none;
+  min-width: 0;
+  max-width: min(100%, 180px);
+}
+.mail-account-active .mail-account-name {
+  display: block;
+  padding: 0;
+}
+.mail-account-active small {
+  display: block;
+  font-size: 11px;
+}
 .mail-nav {
   display: grid;
   gap: 2px;
@@ -852,6 +865,10 @@ a.stat:hover::after {
   min-width: 0;
   padding: 11px 6px;
   font-size: 13.5px;
+}
+.mail-row.mail-row-readonly {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 14px;
 }
 .mail-row-who,
 .mail-row-text {

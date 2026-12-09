@@ -18,10 +18,9 @@ import {
   dnsCheckDue,
   dnsStatus,
   domainHealth,
-  generatePassword,
   mailHref,
 } from "./model.js";
-import { dnsRecords, portReadout, deliveryLabel } from "./parts.js";
+import { dnsRecords, portReadout, deliveryLabel, mailboxPasswordGenerator } from "./parts.js";
 import { secretReveal } from "../../core/overlays.js";
 
 const DNS_RECHECK_MS = 90_000;
@@ -272,9 +271,9 @@ export function mailboxesView(ws) {
   };
 
   // Same policy and generator as creating a mailbox. The Portal keeps no password.
-  const changePassword = (mailbox) => {
+  const resetPassword = (mailbox) => {
     const address = `${mailbox.localPart}@${mailbox.domain}`;
-    const d = ctx.dialog(`Change password · ${address}`);
+    const d = ctx.dialog(`Reset password · ${address}`);
     const next = field("New password", "password", {
       type: "password",
       required: true,
@@ -296,22 +295,33 @@ export function mailboxesView(ws) {
         h(
           "div",
           { class: "actions spread" },
-          button(
-            "Generate & copy",
-            async () => {
-              next.control.type = "text";
-              next.control.value = generatePassword();
-              await copy(next.control.value);
-            },
-            "small",
-          ),
-          submit("Change password"),
+          mailboxPasswordGenerator(next),
+          submit("Reset password"),
         ),
       ),
     );
     d.onClosed = () => {
       next.control.value = "";
     };
+  };
+
+  const editPolicy = (mailbox) => {
+    const d = ctx.dialog(`Mailbox policy · ${mailbox.localPart}@${mailbox.domain}`);
+    d.body.append(form(
+      async ({ policy }) => {
+        await ctx.api.patch(`/api/mail/mailboxes/${mailbox.id}`, { sendEnabled: policy === "send" });
+        await d.close(true);
+        await ws.refresh();
+        mailboxesView(ws);
+        ctx.toast("บันทึกนโยบายกล่องเมลแล้ว");
+      },
+      field("Permissions", "policy", {
+        value: mailbox.sendEnabled === false ? "read" : "send",
+        choices: [["read", "อ่านอย่างเดียว"], ["send", "อ่านและส่งได้"]],
+        hint: "โหมดอ่านอย่างเดียวปิดการส่งจาก Webmail และ SMTP ของบัญชีนี้",
+      }),
+      submit("Save policy"),
+    ));
   };
 
   rows.append(
@@ -325,13 +335,14 @@ export function mailboxesView(ws) {
               "div",
               {},
               h("strong", {}, address),
-              h("small", {}, mailbox.displayName || "ไม่มีชื่อที่แสดง", " · สร้างเมื่อ ", when(mailbox.createdAt)),
+              h("small", {}, mailbox.displayName || "ไม่มีชื่อที่แสดง", " · ", mailbox.sendEnabled === false ? "อ่านอย่างเดียว" : "อ่านและส่งได้"),
             ),
             h(
               "div",
               { class: "actions" },
               link("Open Webmail ↗", mailHref({ box: mailbox.id }), "btn small", { target: "_blank", rel: "noopener" }),
-              button("Change password", () => changePassword(mailbox), "small"),
+              button("Reset password", () => resetPassword(mailbox), "small"),
+              button("Mailbox policy", () => editPolicy(mailbox), "small"),
               button(icon("copy"), () => copy(address), "icon", { "aria-label": `คัดลอก ${address}`, title: "คัดลอกที่อยู่" }),
               button(icon("trash"), () => remove(mailbox), "icon", { "aria-label": `ลบ ${address}`, title: "ลบ mailbox" }),
             ),
@@ -345,7 +356,7 @@ export function mailboxesView(ws) {
     required: true,
     minLength: 12,
     autocomplete: "new-password",
-    hint: "อย่างน้อย 12 ตัวอักษร ใช้เข้า IMAP / SMTP จากโปรแกรมอีเมล ระบบไม่เก็บและไม่แสดงค่านี้อีก",
+    hint: "อย่างน้อย 12 ตัวอักษร ใช้เข้าสู่ Webmail และโปรแกรมอีเมล",
   });
   const create = mail.domains.length
     ? form(
@@ -385,15 +396,7 @@ export function mailboxesView(ws) {
         h(
           "div",
           { class: "actions spread" },
-          button(
-            "Generate & copy",
-            async () => {
-              password.control.type = "text";
-              password.control.value = generatePassword();
-              await copy(password.control.value);
-            },
-            "small",
-          ),
+          mailboxPasswordGenerator(password),
           submit("Create mailbox"),
         ),
       )
@@ -410,7 +413,8 @@ export function mailboxesView(ws) {
       { class: "split" },
       panel(
         "Mailboxes",
-        "เปิดอ่านและเขียนเมลใน Webmail แยกแท็บ หรือใช้โปรแกรมอีเมลผ่าน IMAP",
+        "จัดการรหัสผ่านและสิทธิ์ของแต่ละกล่อง",
+        link("Mailbox sign-in ↗", "/webmail?account=1", "btn small", { target: "_blank", rel: "noopener" }),
         rows,
       ),
       panel("New mailbox", "สร้างแล้วรับ–ส่งได้ทันที", create),

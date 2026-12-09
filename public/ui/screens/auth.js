@@ -8,6 +8,28 @@ const brand = () =>
     "/",
     "brand",
   );
+export function mailboxLogin({ root, api, onSuccess }) {
+  const email = field("อีเมลของกล่อง", "email", { type: "email", required: true, autocomplete: "username", maxLength: 254 });
+  const password = field("รหัสผ่าน", "password", { type: "password", required: true, autocomplete: "current-password", maxLength: 128 });
+  root.replaceChildren(h(
+    "section",
+    { class: "auth-single" },
+    h(
+      "div",
+      { class: "auth-box" },
+      h("img", { src: "/ui/brand/logo.svg", width: 36, height: 36, alt: "" }),
+      h("h1", {}, "Strckro Mail"),
+      form(async (values) => {
+        await api.post("/api/webmail/login", values);
+        password.control.value = "";
+        await onSuccess();
+      }, email, password, submit("เข้าสู่กล่องเมล")),
+    ),
+  ));
+  document.title = "Sign in · Strckro Mail";
+  email.control.focus();
+}
+
 export async function login({ root, api, session, onSuccess }) {
   const bootstrap = session.bootstrapRequired;
   const title = bootstrap ? "Create your workspace." : "Welcome back.";

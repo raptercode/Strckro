@@ -129,8 +129,8 @@ test('the installer keeps the secret out of the world-readable site file and in 
 test('the server reads the secret from its configuration and hands it to every limiter', async () => {
   const server = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
   assert.match(server, /options\.proxyToken \?\? process\.env\.HOSTMGR_PROXY_TOKEN/);
-  // Invitation accept, login and first-run bootstrap each count failures per visitor bucket.
-  assert.equal(server.match(/clientBucket\(request, proxyToken\)/g)?.length, 3);
+  // Invitation accept, workspace login, mailbox login and first-run bootstrap count per visitor bucket.
+  assert.equal(server.match(/clientBucket\(request, proxyToken\)/g)?.length, 4);
   assert.doesNotMatch(server, /clientAddress\(/, 'limiters count per bucket, never per full address');
   assert.match(server, /createCliAuth\(\{ store, readJson, sendJson, proxyToken \}\)/);
   assert.doesNotMatch(server, /request\.socket\.remoteAddress/);

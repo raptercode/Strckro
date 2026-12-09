@@ -1,5 +1,14 @@
 import { h, icon, button, badge, copy, when } from "../../core/dom.js";
-import { DNS_KINDS, dnsStatus } from "./model.js";
+import { DNS_KINDS, dnsStatus, generatePassword } from "./model.js";
+
+export function mailboxPasswordGenerator(field) {
+  return button("Generate & copy", async () => {
+    field.control.type = "text";
+    field.control.value = generatePassword();
+    field.control.dispatchEvent(new Event("input", { bubbles: true }));
+    await copy(field.control.value);
+  }, "small");
+}
 
 const copyable = (label, value) =>
   h(

@@ -198,6 +198,9 @@ export async function createApplication(options = {}) {
   // rotates addresses is still bounded on the account. The failed installer password at
   // first-run bootstrap is counted per address plus one shared cap. Every window is 15 minutes.
   const loginFailures = createFailureWindow();
+  const mailboxLoginFailures = createFailureWindow();
+  const mailboxSessions = new Map();
+  let mailboxPolicyUpdate = Promise.resolve();
   const LOGIN_LIMIT_PER_ADDRESS = 5;
   const LOGIN_LIMIT_PER_ACCOUNT = 10;
   const BOOTSTRAP_LIMIT_PER_ADDRESS = 5;
@@ -333,6 +336,7 @@ export async function createApplication(options = {}) {
       }
       if (request.method === 'POST' && url.pathname === '/api/bootstrap') return await handleBootstrap(request, response);
       if (request.method === 'POST' && url.pathname === '/api/login') return await handleLogin(request, response);
+      if (url.pathname.startsWith('/api/webmail/')) return await handleWebmail(request, response, url);
       if (await cliAuth.publicRequest(request, response, url.pathname)) return;
       const invitationAccept = request.method === 'POST' && url.pathname === '/api/invitations/accept';
       if (invitationAccept) {
@@ -529,27 +533,13 @@ export async function createApplication(options = {}) {
       if (request.method === 'DELETE' && mailboxMatch) return await handleMailboxDelete(request, response, mailboxMatch[1]);
       const mailboxAccountMatch = url.pathname.match(/^\/api\/mail\/mailboxes\/([a-f0-9-]{36})\/(password|delivery)$/i);
       if (request.method === 'POST' && mailboxAccountMatch?.[2] === 'password') return await handleMailboxPassword(request, response, mailboxAccountMatch[1]);
+      if (request.method === 'PATCH' && mailboxMatch) return await handleMailboxPolicy(request, response, mailboxMatch[1]);
       if (request.method === 'GET' && mailboxAccountMatch?.[2] === 'delivery') return await handleMailDelivery(request, response, mailboxAccountMatch[1], url);
       if (request.method === 'GET' && url.pathname === '/api/mail/queue') return await handleMailQueue(request, response);
       if (request.method === 'POST' && url.pathname === '/api/mail/smtp-credentials') return await handleSmtpCredentialCreate(request, response);
       const smtpCredentialMatch = url.pathname.match(/^\/api\/mail\/smtp-credentials\/([a-f0-9-]{36})$/i);
       if (request.method === 'DELETE' && smtpCredentialMatch) return await handleSmtpCredentialDelete(request, response, smtpCredentialMatch[1]);
-      const mailboxViewMatch = url.pathname.match(/^\/api\/mail\/mailboxes\/([a-f0-9-]{36})\/(folders|messages|send)$/i);
-      if (request.method === 'GET' && mailboxViewMatch?.[2] === 'folders') return await handleMailFolders(request, response, mailboxViewMatch[1]);
-      if (request.method === 'GET' && mailboxViewMatch?.[2] === 'messages') return await handleMailMessageList(request, response, mailboxViewMatch[1], url);
-      if (request.method === 'POST' && mailboxViewMatch?.[2] === 'send') return await handleMailMessageSend(request, response, mailboxViewMatch[1]);
-      const mailMessageMatch = url.pathname.match(/^\/api\/mail\/mailboxes\/([a-f0-9-]{36})\/messages\/([A-Za-z0-9._,=+%_-]{1,400})(?:\/(flags|move|attachments\/\d{1,3}))?$/i);
-      if (mailMessageMatch) {
-        const [, mailboxId, encodedId, action] = mailMessageMatch;
-        let messageId;
-        try { messageId = decodeURIComponent(encodedId); } catch { throw new InputError('Message reference is invalid.'); }
-        const folder = url.searchParams.get('folder') || 'INBOX';
-        if (request.method === 'GET' && !action) return await handleMailMessageRead(request, response, mailboxId, folder, messageId);
-        if (request.method === 'GET' && action?.startsWith('attachments/')) return await handleMailAttachment(request, response, mailboxId, folder, messageId, Number(action.slice('attachments/'.length)));
-        if (request.method === 'POST' && action === 'flags') return await handleMailMessageFlags(request, response, mailboxId, folder, messageId);
-        if (request.method === 'POST' && action === 'move') return await handleMailMessageMove(request, response, mailboxId, folder, messageId);
-        if (request.method === 'DELETE' && !action) return await handleMailMessageDelete(request, response, mailboxId, folder, messageId);
-      }
+      if (await dispatchMailbox(request, response, url, '/api/mail/mailboxes/')) return;
       if (request.method === 'POST' && url.pathname === '/api/mail/test/send') return await handleMailTestSend(request, response);
       if (url.pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'API endpoint not found.' });
       return await serveStatic(url.pathname, response, url.searchParams);
@@ -675,6 +665,92 @@ export async function createApplication(options = {}) {
   // A visitor already known for the account has a few places held back for them, so a flood that fills
   // the ordinary queue does not keep the owner out.
   const passwordChecks = createGate(PASSWORD_CHECKS_AT_ONCE, PASSWORD_CHECKS_WAITING, PASSWORD_CHECKS_RESERVED);
+  const mailboxPasswordChecks = createGate(2, 16);
+
+  function mailboxSession(request) {
+    const token = request.headers.cookie?.match(/(?:^|;\s*)strckro_webmail=([\w-]{43})(?:;|$)/)?.[1];
+    const key = token && sessionIdHash(token);
+    const session = key && mailboxSessions.get(key);
+    if (!session || session.expiresAt <= Date.now()) return null;
+    const mailbox = store.read((state) => state.mail?.mailboxes.find((item) => item.id === session.mailboxId));
+    if (!mailbox || (mailbox.webmailAuthVersion ?? null) !== session.authVersion) return null;
+    const { id, localPart, domain, displayName, sendEnabled } = mailbox;
+    return { key, csrf: session.csrf, mailbox: { id, localPart, domain, displayName, sendEnabled: sendEnabled !== false } };
+  }
+
+  function mailboxCookie(token, maxAge) {
+    return `strckro_webmail=${token}; HttpOnly; SameSite=Strict; Path=/api/webmail/; Max-Age=${maxAge}${secureCookie ? '; Secure' : ''}`;
+  }
+
+  async function handleWebmail(request, response, url) {
+    if (request.method === 'POST' && url.pathname === '/api/webmail/login') return await handleMailboxLogin(request, response);
+    const session = mailboxSession(request);
+    if (request.method === 'GET' && url.pathname === '/api/webmail/session') {
+      return sendJson(response, 200, { mailbox: session?.mailbox ?? null, csrfToken: session?.csrf ?? null });
+    }
+    if (!session) return sendJson(response, 401, { error: 'Sign in to your mailbox.' });
+    if (request.method !== 'GET' && !constantEqual(request.headers['x-csrf-token'], session.csrf)) {
+      return sendJson(response, 403, { error: 'Invalid CSRF token.' });
+    }
+    if (request.method === 'POST' && url.pathname === '/api/webmail/logout') {
+      mailboxSessions.delete(session.key);
+      response.setHeader('Set-Cookie', mailboxCookie('', 0));
+      return sendJson(response, 200, { ok: true });
+    }
+    if (await dispatchMailbox(request, response, url, '/api/webmail/mailboxes/', session)) return;
+    return sendJson(response, 404, { error: 'API endpoint not found.' });
+  }
+
+  async function handleMailboxLogin(request, response) {
+    if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+      return sendJson(response, 415, { error: 'Use a JSON request.' });
+    }
+    const { email, password } = validateOwnerLogin(await readJson(request, 2048));
+    const addressKey = `ip:${clientBucket(request, proxyToken)}`;
+    const accountKey = `mailbox:${sessionIdHash(email)}`;
+    if (mailboxLoginFailures.blocked(addressKey, 5) || mailboxLoginFailures.blocked(accountKey, 10)) {
+      return sendJson(response, 429, { error: 'Too many sign-in attempts. Try again later.' });
+    }
+    const mailbox = store.read((state) => state.mail?.configure?.status === 'configured' &&
+      state.mail.mailboxes.find((item) => `${item.localPart}@${item.domain}` === email));
+    mailboxLoginFailures.fail(addressKey);
+    mailboxLoginFailures.fail(accountKey);
+    let verified;
+    try {
+      verified = await mailboxPasswordChecks(async () => {
+        if (mode === 'host' && mailbox && !/[\r\n\0]/.test(password)) {
+          const result = await callMailHelper({
+            operation: 'authenticate-mailbox', domain: mailbox.domain, localPart: mailbox.localPart, password
+          }, 'Mailbox sign-in is unavailable.');
+          if (!result.ok) throw new Error('Mailbox authentication unavailable.');
+          return result.authenticated === true;
+        }
+        const hash = mailbox && mode === 'demo'
+          ? store.read((state) => state.mail.demoMailboxPasswordHashes?.[mailbox.id])
+          : null;
+        return await verifyPasswordAsync(password, hash || ABSENT_ACCOUNT_PASSWORD) && Boolean(hash);
+      });
+    } catch {
+      mailboxLoginFailures.forgive(addressKey);
+      mailboxLoginFailures.forgive(accountKey);
+      return sendJson(response, 503, { error: 'Mailbox sign-in is temporarily unavailable.' });
+    }
+    const unchanged = mailbox && store.read((state) => state.mail?.mailboxes.some((item) =>
+      item.id === mailbox.id && item.webmailAuthVersion === mailbox.webmailAuthVersion));
+    if (!verified || !unchanged) return sendJson(response, 401, { error: 'Invalid mailbox address or password.' });
+    mailboxLoginFailures.forgive(addressKey);
+    mailboxLoginFailures.clear(accountKey);
+    const token = randomBytes(32).toString('base64url');
+    const csrfToken = randomBytes(32).toString('base64url');
+    const maxAge = 8 * 60 * 60;
+    const previous = mailboxSession(request);
+    if (previous) mailboxSessions.delete(previous.key);
+    for (const [key, session] of mailboxSessions) if (session.expiresAt <= Date.now()) mailboxSessions.delete(key);
+    if (mailboxSessions.size >= 10_000) mailboxSessions.delete(mailboxSessions.keys().next().value);
+    mailboxSessions.set(sessionIdHash(token), { mailboxId: mailbox.id, authVersion: mailbox.webmailAuthVersion ?? null, csrf: csrfToken, expiresAt: Date.now() + maxAge * 1000 });
+    response.setHeader('Set-Cookie', mailboxCookie(token, maxAge));
+    return sendJson(response, 200, { ok: true });
+  }
 
   async function handleLogin(request, response) {
     const address = `login:${clientBucket(request, proxyToken)}`;
@@ -991,6 +1067,9 @@ export async function createApplication(options = {}) {
     }
     await store.update((state) => {
       state.mail.domains = state.mail.domains.filter((item) => item.domain !== domainName);
+      for (const mailbox of state.mail.mailboxes ?? []) {
+        if (mailbox.domain === domainName && state.mail.demoMailboxPasswordHashes) delete state.mail.demoMailboxPasswordHashes[mailbox.id];
+      }
       state.mail.mailboxes = (state.mail.mailboxes ?? []).filter((item) => item.domain !== domainName);
       // The helper already dropped this domain's project SMTP logins with the domain.
       for (const credential of (state.mail.submissionCredentials ?? []).filter((item) => item.domain === domainName)) removeSmtpEnvironment(state, credential);
@@ -1118,8 +1197,10 @@ export async function createApplication(options = {}) {
     }
     const created = { id: randomUUID(), domain, localPart, displayName, createdAt: new Date().toISOString(), simulated: mode === 'demo' };
     await mailStore.create(created);
+    const demoHash = mode === 'demo' ? hashPassword(password) : null;
     await store.update((state) => {
       state.mail.mailboxes.push(created);
+      if (demoHash) (state.mail.demoMailboxPasswordHashes ??= {})[created.id] = demoHash;
       appendAudit(state, { action: 'mail.mailbox_create', outcome: 'success', actor: 'owner', target: `${localPart}@${domain}`, detail: 'Mailbox created without storing its password' });
     });
     return sendJson(response, 201, { ok: true, mailbox: created });
@@ -1136,6 +1217,7 @@ export async function createApplication(options = {}) {
     }
     await store.update((state) => {
       state.mail.mailboxes = state.mail.mailboxes.filter((item) => item.id !== id);
+      if (state.mail.demoMailboxPasswordHashes) delete state.mail.demoMailboxPasswordHashes[id];
       appendAudit(state, { action: 'mail.mailbox_delete', outcome: 'success', actor: 'owner', target: `${mailbox.localPart}@${mailbox.domain}`, detail: 'Mailbox removed' });
     });
     return sendJson(response, 200, { ok: true });
@@ -1167,12 +1249,50 @@ export async function createApplication(options = {}) {
       }
     }
     const changedAt = new Date().toISOString();
+    const demoHash = mode === 'demo' ? hashPassword(password) : null;
     await store.update((state) => {
       const target = (state.mail?.mailboxes ?? []).find((item) => item.id === mailbox.id);
-      if (target) target.passwordChangedAt = changedAt;
+      if (!target) throw new NotFoundError('Mailbox was not found.');
+      target.passwordChangedAt = changedAt;
+      target.webmailAuthVersion = randomUUID();
+      if (demoHash) (state.mail.demoMailboxPasswordHashes ??= {})[target.id] = demoHash;
       appendAudit(state, { action: 'mail.mailbox_password', outcome: 'success', actor: 'owner', target: address, detail: `Mailbox password changed without storing it${mode === 'demo' ? ' (simulated)' : ''}` });
     });
     return sendJson(response, 200, { ok: true, passwordChangedAt: changedAt, simulated: mode === 'demo' });
+  }
+
+  async function handleMailboxPolicy(request, response, id) {
+    const { sendEnabled } = onlyFields(await readJson(request), ['sendEnabled']);
+    if (typeof sendEnabled !== 'boolean') throw new InputError('Choose whether this mailbox can send.');
+    const update = async () => {
+      const mailbox = mailboxById(id);
+      const configured = store.read((state) => state.mail?.configure);
+      if (mode === 'host' && (configured?.configVersion ?? 1) < MAIL_CONFIG_VERSION) {
+        throw new InputError('Apply the mail configuration again in Mail → Server before setting the sending policy.');
+      }
+      const setPolicy = (value) => store.update((state) => {
+        const target = state.mail.mailboxes.find((item) => item.id === mailbox.id);
+        if (!target) throw new NotFoundError('Mailbox was not found.');
+        target.sendEnabled = value;
+      });
+      const sync = async () => {
+        const result = await callMailHelper({ operation: 'sync-mail-submission-policy' }, 'Host mail policy is unavailable.');
+        if (!result.ok) throw new InputError(result.error || 'Host mail policy could not be updated.');
+      };
+      await setPolicy(sendEnabled);
+      try { if (mode === 'host') await sync(); }
+      catch (error) {
+        await setPolicy(mailbox.sendEnabled);
+        await sync().catch(() => {});
+        throw error;
+      }
+      await store.update((state) => appendAudit(state, { action: 'mail.mailbox_policy', outcome: 'success', actor: 'owner',
+        target: `${mailbox.localPart}@${mailbox.domain}`, detail: sendEnabled ? 'Sending allowed' : 'Read-only Webmail and SMTP submission blocked' }));
+    };
+    const pending = mailboxPolicyUpdate.then(update, update);
+    mailboxPolicyUpdate = pending;
+    await pending;
+    return sendJson(response, 200, { ok: true, sendEnabled });
   }
 
   function queryInteger(url, name, { min, max, fallback, label }) {
@@ -1361,10 +1481,45 @@ export async function createApplication(options = {}) {
   function mailboxById(id) {
     const mailbox = store.read((state) => {
       const found = (state.mail?.mailboxes ?? []).find((item) => item.id.toLowerCase() === id.toLowerCase());
-      return found ? { id: found.id, domain: found.domain, localPart: found.localPart, displayName: found.displayName ?? '' } : null;
+      return found ? { id: found.id, domain: found.domain, localPart: found.localPart, displayName: found.displayName ?? '', sendEnabled: found.sendEnabled !== false } : null;
     });
     if (!mailbox) throw new NotFoundError('Mailbox was not found.');
     return mailbox;
+  }
+
+  async function dispatchMailbox(request, response, url, prefix, session) {
+    if (!url.pathname.startsWith(prefix)) return false;
+    const match = url.pathname.slice(prefix.length).match(/^([a-f0-9-]{36})\/(folders|messages|send)(?:\/([A-Za-z0-9._,=+%_-]{1,400})(?:\/(flags|move|attachments\/\d{1,3}))?)?$/i);
+    if (!match) return false;
+    const [, mailboxId, section, encodedId, action] = match;
+    const { method } = request;
+    if (session) {
+      if (session.mailbox.id !== mailboxId.toLowerCase()) throw new NotFoundError('Mailbox was not found.');
+      request.webmail = true;
+      if (method !== 'GET') authorizeMailboxWrite(request);
+    }
+    if (!encodedId && section === 'folders' && method === 'GET') await handleMailFolders(request, response, mailboxId);
+    else if (!encodedId && section === 'messages' && method === 'GET') await handleMailMessageList(request, response, mailboxId, url);
+    else if (!encodedId && section === 'send' && method === 'POST') await handleMailMessageSend(request, response, mailboxId);
+    else if (encodedId && section === 'messages') {
+      let messageId;
+      try { messageId = decodeURIComponent(encodedId); } catch { throw new InputError('Message reference is invalid.'); }
+      const folder = url.searchParams.get('folder') || 'INBOX';
+      if (method === 'GET' && !action) await handleMailMessageRead(request, response, mailboxId, folder, messageId);
+      else if (method === 'GET' && action?.startsWith('attachments/')) await handleMailAttachment(request, response, mailboxId, folder, messageId, Number(action.slice('attachments/'.length)));
+      else if (method === 'POST' && action === 'flags') await handleMailMessageFlags(request, response, mailboxId, folder, messageId);
+      else if (method === 'POST' && action === 'move') await handleMailMessageMove(request, response, mailboxId, folder, messageId);
+      else if (method === 'DELETE' && !action) await handleMailMessageDelete(request, response, mailboxId, folder, messageId);
+      else return false;
+    } else return false;
+    return true;
+  }
+
+  function authorizeMailboxWrite(request) {
+    if (!request.webmail) return;
+    const current = mailboxSession(request);
+    if (!current) throw new AccessError('Sign in to your mailbox.', 401);
+    if (!current.mailbox.sendEnabled) throw new AccessError('This mailbox is read-only.');
   }
 
   // A message another mail client already moved or deleted is a 404, not a server fault.
@@ -1382,17 +1537,15 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailFolders(request, response, mailboxId) {
-    if (!requireSession(request, response)) return;
     const mailbox = mailboxById(mailboxId);
     const folders = await withMailStore(() => mailStore.folders(mailbox));
     return sendJson(response, 200, {
-      mailbox: { id: mailbox.id, address: `${mailbox.localPart}@${mailbox.domain}`, displayName: mailbox.displayName },
+      mailbox: { id: mailbox.id, address: `${mailbox.localPart}@${mailbox.domain}`, displayName: mailbox.displayName, ...(request.webmail ? { sendEnabled: mailbox.sendEnabled } : {}) },
       folders: folders.map((folder) => ({ id: String(folder.id), standard: Boolean(folder.standard), total: Number(folder.total) || 0, unread: Number(folder.unread) || 0 }))
     });
   }
 
   async function handleMailMessageList(request, response, mailboxId, url) {
-    if (!requireSession(request, response)) return;
     const mailbox = mailboxById(mailboxId);
     const folder = url.searchParams.get('folder') || 'INBOX';
     const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
@@ -1409,7 +1562,6 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailMessageRead(request, response, mailboxId, folder, messageId) {
-    if (!requireSession(request, response)) return;
     const mailbox = mailboxById(mailboxId);
     const stored = await withMailStore(() => mailStore.read(mailbox, folder, messageId));
     const message = readMessage(stored.content);
@@ -1427,7 +1579,6 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailAttachment(request, response, mailboxId, folder, messageId, index) {
-    if (!requireSession(request, response)) return;
     const mailbox = mailboxById(mailboxId);
     const stored = await withMailStore(() => mailStore.read(mailbox, folder, messageId));
     const file = readMessage(stored.content).attachments[index];
@@ -1446,8 +1597,8 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailMessageFlags(request, response, mailboxId, folder, messageId) {
-    if (!requireSession(request, response, true)) return;
     const body = await readJson(request);
+    authorizeMailboxWrite(request);
     const mailbox = mailboxById(mailboxId);
     const changes = {};
     for (const key of ['seen', 'flagged']) if (typeof body[key] === 'boolean') changes[key] = body[key];
@@ -1457,15 +1608,14 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailMessageMove(request, response, mailboxId, folder, messageId) {
-    if (!requireSession(request, response, true)) return;
     const target = String((await readJson(request)).to ?? '');
+    authorizeMailboxWrite(request);
     const mailbox = mailboxById(mailboxId);
     const result = await withMailStore(() => mailStore.move(mailbox, folder, messageId, target));
     return sendJson(response, 200, { ok: true, id: result.id, folder: result.folder });
   }
 
   async function handleMailMessageDelete(request, response, mailboxId, folder, messageId) {
-    if (!requireSession(request, response, true)) return;
     const mailbox = mailboxById(mailboxId);
     // Deleting moves a message to Trash first; only a message already in Trash is erased.
     if (folder === 'Trash') {
@@ -1477,9 +1627,10 @@ export async function createApplication(options = {}) {
   }
 
   async function handleMailMessageSend(request, response, mailboxId) {
-    if (!requireSession(request, response, true)) return;
     const body = await readJson(request, 512 * 1024);
+    authorizeMailboxWrite(request);
     const mailbox = mailboxById(mailboxId);
+    if (!mailbox.sendEnabled) throw new AccessError('Sending is disabled for this mailbox.');
     const mail = store.read((state) => ({
       configured: state.mail?.configure?.status === 'configured',
       hostname: state.mail?.hostname || undefined,
@@ -1515,7 +1666,7 @@ export async function createApplication(options = {}) {
         delivery = { status: 'queued', detail: result.reply };
       } catch (error) {
         const detail = String(error?.message ?? 'The mail server did not accept the message.').slice(0, 240);
-        await store.update((state) => appendAudit(state, { action: 'mail.message_send', outcome: 'failure', actor: 'owner', target: from, detail }));
+        await store.update((state) => appendAudit(state, { action: 'mail.message_send', outcome: 'failure', actor: request.webmail ? from : 'owner', target: from, detail }));
         throw new InputError(detail);
       }
     } else {
@@ -1529,7 +1680,7 @@ export async function createApplication(options = {}) {
     const answered = body.answered && typeof body.answered === 'object' ? body.answered : null;
     if (answered) await mailStore.flag(mailbox, String(answered.folder ?? ''), String(answered.id ?? ''), { answered: true }).catch(() => {});
     await store.update((state) => appendAudit(state, {
-      action: 'mail.message_send', outcome: 'success', actor: 'owner', target: from,
+      action: 'mail.message_send', outcome: 'success', actor: request.webmail ? from : 'owner', target: from,
       detail: `${recipients.length} recipient(s), ${delivery.status}${savedToSent ? '' : '; the Sent copy could not be stored'}`
     }));
     return sendJson(response, 200, { ok: true, ...delivery, savedToSent, messageId: composed.messageId });
@@ -1543,6 +1694,7 @@ export async function createApplication(options = {}) {
     if (mail.configure?.status !== 'configured') throw new InputError('Complete the mail installation step before sending a test email.');
     const mailbox = (mail.mailboxes ?? []).find((item) => item.id === body.mailboxId);
     if (!mailbox) throw new InputError('Select a mailbox to send from.');
+    if (mailbox.sendEnabled === false) throw new AccessError('Sending is disabled for this mailbox.');
     const to = validateEmail(body.to, 'Test recipient');
     const from = `${mailbox.localPart}@${mailbox.domain}`;
     const message = {

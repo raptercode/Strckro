@@ -1,11 +1,11 @@
 export const MAIL_INBOUND_PORTS = Object.freeze([25, 587, 993]);
 
 // Raised whenever the generated main.cf, master.cf or Dovecot file gains something
-// another feature depends on. Version 2: submission rate limits, SASL only on
-// submission, sender-login enforcement and the project submission passdb.
-export const MAIL_CONFIG_VERSION = 2;
+// another feature depends on. Version 3 adds per-mailbox submission policy.
+export const MAIL_CONFIG_VERSION = 3;
 export const MAIL_CONFIG_MARKER = `# Strckro mail configuration version ${MAIL_CONFIG_VERSION}`;
 export const MAIL_SENDER_LOGINS_MAP = '/etc/postfix/hostmgr/sender-logins';
+export const MAIL_SUBMISSION_POLICY_MAP = '/etc/postfix/hostmgr/submission-policy';
 export const MAIL_SUBMISSION_USERS_FILE = '/etc/hostmgr/mail/submission-users';
 
 // Postfix anvil limits for authenticated submission (port 587), per client IP
@@ -197,6 +197,7 @@ export function renderPostfixMaster(plan) {
     '  -o smtpd_sasl_auth_enable=yes',
     '  -o smtpd_client_restrictions=permit_sasl_authenticated,reject',
     '  -o smtpd_sender_restrictions=reject_authenticated_sender_login_mismatch',
+    `  -o smtpd_recipient_restrictions=check_sasl_access,hash:${MAIL_SUBMISSION_POLICY_MAP},permit_sasl_authenticated,reject`,
     // Every submission client is limited, including one on this host (the default
     // exception list is $mynetworks, which would exempt loopback).
     '  -o smtpd_client_event_limit_exceptions=',

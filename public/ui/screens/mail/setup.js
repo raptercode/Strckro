@@ -15,7 +15,7 @@ import {
   track,
 } from "../../core/dom.js";
 import { domainHealth, mailHref, mailStepAvailable } from "./model.js";
-import { dnsRecords, portReadout, deliveryLabel } from "./parts.js";
+import { dnsRecords, portReadout, deliveryLabel, mailboxPasswordGenerator } from "./parts.js";
 import { SETUP_ROWS, setupChecklist, setupRowFromSearch } from "./checklist.js";
 
 const TEST_TONE = { passed: "success", simulated: "neutral", failed: "danger" };
@@ -532,7 +532,7 @@ export async function wizard(ctx) {
           ),
           field("Display name", "displayName"),
           pass,
-          submit("Create mailbox"),
+          h("div", { class: "actions spread" }, mailboxPasswordGenerator(pass), submit("Create mailbox")),
         ),
       );
       return h(

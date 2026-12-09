@@ -25,8 +25,8 @@ import {
   replyDraft,
 } from "./model.js";
 
-const messagePath = (mailbox, id, folder, action = "") =>
-  `/api/mail/mailboxes/${mailbox.id}/messages/${encodeURIComponent(id)}${action}?folder=${encodeURIComponent(folder)}`;
+const messagePath = (ws, mailbox, id, folder, action = "") =>
+  `${ws.mailboxPath(mailbox.id)}/messages/${encodeURIComponent(id)}${action}?folder=${encodeURIComponent(folder)}`;
 const addressOf = (mailbox) => `${mailbox.localPart}@${mailbox.domain}`;
 const people = (list) => (list || []).map(personLabel).join(", ");
 const loading = (label) =>
@@ -55,8 +55,12 @@ export function inboxView(ws) {
 }
 
 async function refreshFolders(ws, mailbox, token) {
-  const data = await ws.ctx.api.get(`/api/mail/mailboxes/${mailbox.id}/folders`, { ttl: 0, force: true });
+  const data = await ws.ctx.api.get(`${ws.mailboxPath(mailbox.id)}/folders`, { ttl: 0, force: true });
   if (!ws.alive(token)) return;
+  if (ws.account && ws.account.sendEnabled !== data.mailbox.sendEnabled) {
+    ws.account.sendEnabled = data.mailbox.sendEnabled;
+    return ws.ctx.reload();
+  }
   ws.folders = data.folders;
   ws.sidebar();
 }
@@ -118,7 +122,7 @@ async function list(ws, mailbox) {
   }, "?");
 
   const flag = async (message, changes) => {
-    const result = await ctx.api.post(messagePath(mailbox, message.id, folder, "/flags"), changes);
+    const result = await ctx.api.post(messagePath(ws, mailbox, message.id, folder, "/flags"), changes);
     Object.assign(message, { seen: result.seen, flagged: result.flagged });
     paint();
     if ("seen" in changes) void refreshFolders(ws, mailbox, token).catch(() => {});
@@ -132,7 +136,7 @@ async function list(ws, mailbox) {
     // Where to go once this one is gone, from the list as it is shown now.
     const shown = visible().map((item) => item.id);
     // The row stays until the server has confirmed: no optimistic delete.
-    await ctx.api.delete(messagePath(mailbox, message.id, folder));
+    await ctx.api.delete(messagePath(ws, mailbox, message.id, folder));
     ctx.toast(folder === "Trash" ? "ลบอีเมลถาวรแล้ว" : "ย้ายไป Trash แล้ว");
     if (!ws.alive(token)) return;
     // The deleted message must not stay open: the next one takes its place.
@@ -156,11 +160,11 @@ async function list(ws, mailbox) {
     return h(
       "div",
       {
-        class: "mail-row" + (message.seen ? "" : " unread") + (current ? " current" : ""),
+        class: "mail-row" + (ws.readOnly() ? " mail-row-readonly" : "") + (message.seen ? "" : " unread") + (current ? " current" : ""),
         role: "listitem",
         "data-message": message.id,
       },
-      button(icon("star"), () => flag(message, { flagged: !message.flagged }), "icon mail-star" + (message.flagged ? " on" : ""), {
+      !ws.readOnly() && button(icon("star"), () => flag(message, { flagged: !message.flagged }), "icon mail-star" + (message.flagged ? " on" : ""), {
         "aria-label": message.flagged ? "เอาดาวออก" : "ติดดาว",
         "aria-pressed": String(message.flagged),
       }),
@@ -183,7 +187,7 @@ async function list(ws, mailbox) {
         message.hasAttachments && h("span", { class: "mail-row-clip", title: "มีไฟล์แนบ" }, icon("clip")),
         h("time", { class: "mail-row-date", dateTime: message.date, title: formatMailDateLong(message.date) }, formatMailDate(message.date)),
       ),
-      h(
+      !ws.readOnly() && h(
         "div",
         { class: "mail-row-actions" },
         button(icon("mail"), () => flag(message, { seen: !message.seen }), "icon", {
@@ -241,13 +245,13 @@ async function list(ws, mailbox) {
       const [, data, records] = await Promise.all([
         refreshFolders(ws, mailbox, token),
         ctx.api.get(
-          `/api/mail/mailboxes/${mailbox.id}/messages?folder=${encodeURIComponent(folder)}&offset=${offset}&limit=${MAIL_PAGE_SIZE}`,
+          `${ws.mailboxPath(mailbox.id)}/messages?folder=${encodeURIComponent(folder)}&offset=${offset}&limit=${MAIL_PAGE_SIZE}`,
           { ttl: 0, force: true },
         ),
         // Sent only. Not for everyone (403) and not always available: no badges then.
-        folder === "Sent"
+        folder === "Sent" && !ws.account
           ? ctx.api
-              .get(`/api/mail/mailboxes/${mailbox.id}/delivery?limit=100&hours=168`, { ttl: 0, force: true })
+              .get(`${ws.mailboxPath(mailbox.id)}/delivery?limit=100&hours=168`, { ttl: 0, force: true })
               .then((result) => result.records)
               .catch(() => null)
           : null,
@@ -321,6 +325,7 @@ async function list(ws, mailbox) {
   let deleting = false;
   // Called by the keyboard listener in mail.js. Returns true when it acted.
   ws.keys = (action) => {
+    if (ws.readOnly() && !["next", "prev", "close"].includes(action)) return false;
     const shown = visible();
     const openId = ws.location.message;
     const current = page?.messages.find((item) => item.id === openId);
@@ -460,7 +465,7 @@ async function reader(ws, mailbox) {
   ws.readerPane.replaceChildren(h("header", { class: "mail-reader-bar" }, backButton), pane);
   let message;
   try {
-    message = (await ctx.api.get(messagePath(mailbox, id, folder), { ttl: 0, force: true })).message;
+    message = (await ctx.api.get(messagePath(ws, mailbox, id, folder), { ttl: 0, force: true })).message;
   } catch (error) {
     if (!live()) return;
     pane.replaceChildren(
@@ -471,16 +476,16 @@ async function reader(ws, mailbox) {
     return;
   }
   if (!live()) return;
-  if (!message.seen)
+  if (!message.seen && !ws.readOnly())
     void ctx.api
-      .post(messagePath(mailbox, id, folder, "/flags"), { seen: true })
+      .post(messagePath(ws, mailbox, id, folder, "/flags"), { seen: true })
       .then(() => ws.reloadList?.(true))
       .catch(() => {});
 
   const own = addressOf(mailbox);
   const compose = (mode) => ws.composer.open({ ...replyDraft(message, own, mode, folder), from: mailbox.id });
   const move = async (to, done) => {
-    await ctx.api.post(messagePath(mailbox, id, folder, "/move"), { to });
+    await ctx.api.post(messagePath(ws, mailbox, id, folder, "/move"), { to });
     ctx.toast(done);
     back(true);
   };
@@ -492,13 +497,13 @@ async function reader(ws, mailbox) {
       return;
     // The list owns deletion so the next message opens afterwards.
     if (ws.deleteById) return ws.deleteById(id);
-    await ctx.api.delete(messagePath(mailbox, id, folder));
+    await ctx.api.delete(messagePath(ws, mailbox, id, folder));
     ctx.toast(folder === "Trash" ? "ลบอีเมลถาวรแล้ว" : "ย้ายไป Trash แล้ว");
     back(true);
   };
-  ws.readerActions = { id, reply: () => compose("reply"), forward: () => compose("forward") };
+  if (mailbox.sendEnabled !== false) ws.readerActions = { id, reply: () => compose("reply"), forward: () => compose("forward") };
   const unread = async () => {
-    await ctx.api.post(messagePath(mailbox, id, folder, "/flags"), { seen: false });
+    await ctx.api.post(messagePath(ws, mailbox, id, folder, "/flags"), { seen: false });
     back(true);
   };
   const state = { mode: message.html ? "html" : "text", images: false };
@@ -537,12 +542,12 @@ async function reader(ws, mailbox) {
       "header",
       { class: "mail-reader-head" },
       h("h2", { class: "mail-subject" }, message.subject || "(ไม่มีหัวข้อ)"),
-      h(
+      !ws.readOnly() && h(
         "div",
         { class: "actions" },
-        button([icon("reply"), h("span", {}, "Reply")], () => compose("reply")),
-        manyRecipients && button("Reply all", () => compose("reply-all")),
-        button([icon("forward"), h("span", {}, "Forward")], () => compose("forward")),
+        mailbox.sendEnabled !== false && button([icon("reply"), h("span", {}, "Reply")], () => compose("reply")),
+        mailbox.sendEnabled !== false && manyRecipients && button("Reply all", () => compose("reply-all")),
+        mailbox.sendEnabled !== false && button([icon("forward"), h("span", {}, "Forward")], () => compose("forward")),
         ["Trash", "Junk"].includes(folder) &&
           button(folder === "Junk" ? "Not spam" : "Restore", () => move("INBOX", "ย้ายกลับ Inbox แล้ว")),
         button(icon("mail"), unread, "icon", { "aria-label": "ทำเครื่องหมายว่ายังไม่อ่าน", title: "ยังไม่อ่าน" }),
@@ -606,7 +611,7 @@ async function reader(ws, mailbox) {
               "a",
               {
                 class: "mail-file",
-                href: messagePath(mailbox, id, folder, `/attachments/${file.index}`),
+                href: messagePath(ws, mailbox, id, folder, `/attachments/${file.index}`),
                 download: file.filename,
               },
               icon("clip"),
@@ -641,7 +646,8 @@ export function createComposer(ws) {
     return true;
   };
   const open = async (draft = {}) => {
-    const mailboxes = ws.data.mail.mailboxes;
+    if (ws.mailbox()?.sendEnabled === false) return;
+    const mailboxes = ws.data.mail.mailboxes.filter((mailbox) => mailbox.sendEnabled !== false);
     if (!mailboxes.length) return ws.show({ view: "mailboxes" });
     if (node) {
       if (!Object.keys(draft).length) return node.querySelector("textarea").focus();
@@ -684,7 +690,7 @@ export function createComposer(ws) {
           status.textContent = "กำลังส่ง…";
           status.classList.remove("error");
           try {
-            const result = await ctx.api.post(`/api/mail/mailboxes/${values.from}/send`, {
+            const result = await ctx.api.post(`${ws.mailboxPath(values.from)}/send`, {
               to: values.to,
               cc: values.cc,
               bcc: values.bcc,

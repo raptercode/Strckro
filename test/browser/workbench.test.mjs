@@ -792,6 +792,52 @@ test("Git credential editor and team invitations use the new dialogs without los
   assert.ok(invitations[0].memberships.length > 0);
 });
 
+test("Master can generate and reset mailbox passwords and set mailbox-only read access", async (t) => {
+  const { app, base, context, page, go } = await fixture(t);
+  page.setDefaultTimeout(8000);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await app.store.update((state) => {
+    state.mail.hostname = "mail.example.test";
+    state.mail.configure = { status: "configured" };
+    state.mail.domains = [{ domain: "example.test" }];
+  });
+  await go("/mail?view=mailboxes");
+  await page.getByLabel("Address", { exact: true }).fill("raptor");
+  await page.getByRole("button", { name: "Generate & copy" }).click();
+  const password = await page.locator('input[name="password"]').inputValue();
+  assert.equal(password.length, 20);
+  await page.getByRole("button", { name: "Create mailbox" }).click();
+  await page.getByRole("button", { name: "Mailbox policy" }).click();
+  await page.getByLabel("Permissions").selectOption("read");
+  await page.getByRole("button", { name: "Save policy" }).click();
+  await page.getByText("อ่านอย่างเดียว", { exact: false }).first().waitFor();
+
+  const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  guest.setDefaultTimeout(8000);
+  t.after(() => guest.close());
+  await guest.goto(base + "/webmail");
+  await guest.getByLabel("อีเมลของกล่อง").fill("raptor@example.test");
+  await guest.getByLabel("รหัสผ่าน").fill(password);
+  await guest.getByRole("button", { name: "เข้าสู่กล่องเมล" }).click();
+  await guest.locator('[data-screen="webmail"][data-ready="true"]').waitFor();
+  await guest.getByText("อ่านอย่างเดียว", { exact: true }).waitFor();
+  assert.equal(await guest.getByRole("button", { name: "Compose" }).count(), 0);
+  assert.equal(await guest.getByRole("link", { name: "Control panel" }).isVisible(), false);
+
+  await page.getByRole("button", { name: "Reset password" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Generate & copy" }).click();
+  const replacement = await dialog.getByLabel("New password").inputValue();
+  assert.notEqual(replacement, password);
+  await dialog.getByRole("button", { name: "Reset password" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await guest.reload();
+  await guest.getByLabel("อีเมลของกล่อง").fill("raptor@example.test");
+  await guest.getByLabel("รหัสผ่าน").fill(replacement);
+  await guest.getByRole("button", { name: "เข้าสู่กล่องเมล" }).click();
+  await guest.locator('[data-screen="webmail"][data-ready="true"]').waitFor();
+});
+
 test("Webmail opens separately, sends and reads mail, and preserves mailbox bookmarks", async (t) => {
   const { app, page, go, context, base, session } = await fixture(t);
   const verified = { status: "verified", checkedAt: new Date().toISOString() };
