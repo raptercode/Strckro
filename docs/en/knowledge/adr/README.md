@@ -32,4 +32,6 @@ Current operational decisions include [ADR 0020](0020-host-helper-keeps-shadow-u
 
 [ADR 0035](0035-owner-can-turn-a-project-off-and-on.md) lets the owner turn a project's service off and on again: off is `systemctl disable --now` (Compose: `down`) so it survives a reboot, domains are left alone and answer 502, and deploys, rollback and restart are refused while off.
 
-[ADR 0036](0036-cloudflare-tunnel-is-a-second-way-in.md) adds Cloudflare Tunnel as a second way in, managed with an API token, over a Unix socket that only the connector can reach.
+[ADR 0036](0036-mailbox-sessions-and-sending-policy.md) scopes Webmail sessions to a single mailbox and enforces the Master's sending policy in Webmail and authenticated SMTP submission.
+
+[ADR 0037](0037-cloudflare-tunnel-is-a-second-way-in.md) adds Cloudflare Tunnel as a second way in, managed with an API token, over a Unix socket that only the connector can reach.

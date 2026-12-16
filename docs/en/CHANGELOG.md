@@ -2,8 +2,21 @@
 
 ## Unreleased
 
+## 1.4.3 — 2026-12-17
+
 - Database console by organization: a Master shares a connection with an organization, and members run it with the new `database.read` or `database.write` permission. The console checks each statement as read or write while typing, refuses writes for read-only members, confirms writes, and runs SQL reads in a read-only transaction. Adds quick starts (list tables, browse a table), recent statements and CSV copy. See [access control](how-to/access-control.md#database-console). Not yet verified against a real PostgreSQL, MySQL, MongoDB or Redis server.
-- Publish the Portal and web applications through Cloudflare Tunnel from **Infrastructure → Cloudflare Tunnel**, with a Cloudflare API token; `strckro.sh --tunnel` installs on a host without a public address. See [the guide](how-to/cloudflare-tunnel.md) and ADR 0036. Not yet verified against a real Cloudflare account or host.
+- Publish the Portal and web applications through Cloudflare Tunnel from **Infrastructure → Cloudflare Tunnel**, with a Cloudflare API token; `strckro.sh --tunnel` installs on a host without a public address. See [the guide](how-to/cloudflare-tunnel.md) and ADR 0037. Not yet verified against a real Cloudflare account or host.
+- Add an English and Thai language switch across the Portal and Webmail.
+
+## 1.4.2 — 2026-12-09
+
+- Sign in to Webmail with the mailbox address and password to access one mailbox. Masters can reset mailbox passwords, which ends existing Webmail sessions, and generate and copy a password when creating a mailbox or resetting its password.
+- Set each mailbox to read-only or allow sending. The policy applies to Webmail and authenticated SMTP submission. Existing hosts must use **Mail → Server → Apply configuration again** before changing a mailbox policy. [ADR 0036](knowledge/adr/0036-mailbox-sessions-and-sending-policy.md)
+
+## 1.4.1 — 2026-12-06
+
+- Give the Webmail reader a clearer subject and sender header and a single frame for the message. Show Inbox previews on their own line in narrow layouts and strip stray HTML and CSS from previews.
+- Hide broken placeholders for blocked external images. Readers can still choose to show external images for the open message or switch to plain text.
 
 ## 1.4.0 — 2026-12-01
 

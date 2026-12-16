@@ -32,3 +32,5 @@ Docker ใช้ทดสอบ API/dependencies/templates ไม่รับร
 ## Mail หลังการตั้งค่าครั้งแรก
 
 เพิ่มหรือลบโดเมนเมลด้วย helper request เดียวที่เขียน address map กับตาราง DKIM แล้ว reload service โดย MX, SPF, DKIM, DMARC ของโดเมนแสดงเป็นสุขภาพของโดเมนและไม่เป็นเงื่อนไขของ host Portal อ่านและส่งเมลได้เอง: helper list/read/flag/move/store ไฟล์ Maildir ด้วย mailbox, folder และ reference ของข้อความเท่านั้น เป็นก้อนขนาดจำกัด ส่วน Portal ที่ไม่มีสิทธิ์เป็นผู้ถอดรหัสและแสดง markup ของผู้ส่งเฉพาะใน frame ที่ sandbox การส่งคือ SMTP ไปยัง Postfix ของ host เองทาง loopback ดู [ADR 0033](../adr/0033-mail-domains-apply-at-once-and-the-portal-reads-mailboxes.md)
+
+ผู้ใช้เข้าสู่ Webmail ด้วยรหัสผ่านของกล่องใน Dovecot และเข้าถึงเฉพาะกล่องนั้น ผู้ดูแลระดับ Master ตั้งสิทธิ์ส่งได้รายกล่อง โดยมีผลทั้งใน Webmail และ SMTP แบบยืนยันตัวตน [ADR 0036](../adr/0036-mailbox-sessions-and-sending-policy.md)

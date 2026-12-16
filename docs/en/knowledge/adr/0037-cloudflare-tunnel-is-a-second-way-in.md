@@ -1,6 +1,6 @@
-# ADR 0036: Cloudflare Tunnel is a second way in, managed with an API token
+# ADR 0037: Cloudflare Tunnel is a second way in, managed with an API token
 
-[ภาษาไทย](../../../th/knowledge/adr/0036-cloudflare-tunnel-is-a-second-way-in.md)
+[ภาษาไทย](../../../th/knowledge/adr/0037-cloudflare-tunnel-is-a-second-way-in.md)
 
 - Status: Accepted
 - Date: 2026-12-14

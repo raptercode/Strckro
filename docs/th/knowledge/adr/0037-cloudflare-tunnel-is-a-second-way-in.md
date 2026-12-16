@@ -1,6 +1,6 @@
-# ADR 0036: Cloudflare Tunnel เป็นทางเข้าที่สอง จัดการด้วย API token
+# ADR 0037: Cloudflare Tunnel เป็นทางเข้าที่สอง จัดการด้วย API token
 
-[English](../../../en/knowledge/adr/0036-cloudflare-tunnel-is-a-second-way-in.md)
+[English](../../../en/knowledge/adr/0037-cloudflare-tunnel-is-a-second-way-in.md)
 
 - สถานะ: ยอมรับ
 - วันที่: 2026-12-14

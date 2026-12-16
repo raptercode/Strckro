@@ -7,7 +7,7 @@
 
 ## ข้อตกลง
 
-Repository คือ [raptercode/Strckro](https://github.com/raptercode/Strckro) Stable feed คือ latest/download/stable.json ทุก release มี archive `strckro-<VERSION>.tar.gz`, `.sha256` และ signed `stable.json` รวมสาม assets ใช้เวอร์ชันเพิ่มขึ้นและห้ามแทน asset ใต้ tag เดิม สร้างจาก clean committed tagged checkout และเก็บ private signing key/token นอก Git, archive, logs และ arguments Host รับเฉพาะ public key `package.json` เป็น private ไม่ publish npm
+Repository คือ [raptercode/Strckro](https://github.com/raptercode/Strckro) Stable feed คือ latest/download/stable.json ทุก release มี archive `strckro-<VERSION>.tar.gz`, `.sha256`, signed `stable.json`, ตัวติดตั้ง `install.sh` และ `install.sh.sha256` ใช้เวอร์ชันเพิ่มขึ้นและห้ามแทน asset ใต้ tag เดิม สร้างจาก clean committed tagged checkout และเก็บ private signing key/token นอก Git, archive, logs และ arguments Host รับเฉพาะ public key `package.json` เป็น private ไม่ publish npm
 
 ## 1. ตรวจและเตรียม
 

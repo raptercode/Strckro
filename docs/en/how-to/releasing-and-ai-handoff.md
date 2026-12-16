@@ -10,8 +10,7 @@ the Portal and production-host updates are separate operations.
 
 - Repository: [raptercode/Strckro](https://github.com/raptercode/Strckro).
 - Stable feed: [latest/download/stable.json](https://github.com/raptercode/Strckro/releases/latest/download/stable.json).
-- Every release contains exactly three assets: `strckro-<VERSION>.tar.gz`,
-  its `.sha256`, and signed `stable.json`.
+- Publish the update archive `strckro-<VERSION>.tar.gz`, its `.sha256`, and signed `stable.json`. Also attach the versioned `install.sh` and `install.sh.sha256`.
 - Publish a new increasing version; never replace assets under an existing tag.
 - Build from a clean, committed, tagged checkout. Preserve unrelated work by
   using a separate checkout of the release commit when necessary.
