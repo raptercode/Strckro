@@ -179,7 +179,7 @@ async function queryPostgres(module, connection, secret, statement, readOnly) {
     database: connection.database || undefined,
     user: connection.username || undefined,
     password: secret || undefined,
-    ssl: connection.tls ? true : undefined,
+    ssl: connection.tls === true,
     connectionTimeoutMillis: QUERY_TIMEOUT_MS,
     query_timeout: QUERY_TIMEOUT_MS,
     statement_timeout: QUERY_TIMEOUT_MS

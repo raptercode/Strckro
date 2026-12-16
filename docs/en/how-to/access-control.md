@@ -52,6 +52,8 @@ Global host tools, host metrics, Git identity, legacy global credentials, mail, 
 
 A Master saves database connections and shares each one with at most one organization (**Infrastructure → Databases → Share**); an unshared connection is Master-only. Members see and query only connections of an organization that grants them `database.read` or `database.write`. Saving, testing, sharing and deleting connections stay Master-only.
 
+To change a saved connection, open **Infrastructure → Databases → Edit**. Leave the password field blank to keep the saved password. With **Connect with TLS** off, the connection is unencrypted. Use that setting only on a trusted private connection when the database allows plaintext.
+
 The server classifies every statement before it runs and the console shows the answer while typing. A statement that cannot be proven to be a read is a write: for SQL that includes data-modifying `WITH`, `SELECT ... INTO`, `SELECT ... FOR UPDATE`, and any text with a `;` before its end. SQL reads run inside a read-only transaction, so the database refuses a write the check missed. Writes need `database.write` and a confirmation. The audit trail records who ran a read or write, on which connection, and refusals, but never the statement text.
 
 The read-only transaction does not stop a database function with side effects that the server permits in read-only mode. Give each connection a database user limited to what the organization may touch.

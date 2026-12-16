@@ -71,7 +71,8 @@ test('PostgreSQL results are normalized, capped, and cells stringified safely', 
     async end() {}
   }
   const connection = { provider: 'postgresql', host: 'db.example.test', port: 5432, database: 'app', username: 'reader', tls: true };
-  const result = await runDatabaseQuery({ connection, secret: 'pw', statement: 'SELECT * FROM events', importer: async () => ({ default: { Client: FakeClient } }) });
+  const importer = async () => ({ default: { Client: FakeClient } });
+  const result = await runDatabaseQuery({ connection, secret: 'pw', statement: 'SELECT * FROM events', importer });
   assert.equal(captured.config.ssl, true);
   assert.equal(captured.input.rowMode, 'array');
   assert.equal(result.columns.length, 3);
@@ -79,6 +80,8 @@ test('PostgreSQL results are normalized, capped, and cells stringified safely', 
   assert.equal(result.truncated, true);
   assert.equal(result.rowCount, QUERY_MAX_ROWS + 50);
   assert.deepEqual(result.rows[0], ['0', '{"nested":true}', '2026-08-16T00:00:00.000Z']);
+  await runDatabaseQuery({ connection: { ...connection, tls: false }, statement: 'SELECT 1', importer });
+  assert.equal(captured.config.ssl, false);
 });
 
 test('Redis replies normalize scalars, arrays, and hashes', async () => {
@@ -148,8 +151,17 @@ test('database query API enforces session and CSRF, and audits metadata without 
   const cookie = login.headers.get('set-cookie').split(';')[0];
   const authed = { cookie, 'content-type': 'application/json', 'x-csrf-token': session.csrfToken };
 
-  const created = await (await fetch(`${base}/api/databases`, { method: 'POST', headers: authed, body: JSON.stringify({ name: 'app-postgres', provider: 'postgresql', host: '127.0.0.1', port: 5432, database: 'app', username: 'reader', password: 'secret-pw' }) })).json();
+  const created = await (await fetch(`${base}/api/databases`, { method: 'POST', headers: authed, body: JSON.stringify({ name: 'app-postgres', provider: 'postgresql', host: '127.0.0.1', port: 5432, database: 'app', username: 'reader', password: 'secret-pw', tls: true }) })).json();
   const id = created.connection.id;
+  const updated = await fetch(`${base}/api/databases/${id}`, {
+    method: 'PATCH', headers: authed, body: JSON.stringify({ host: 'db.internal', tls: false })
+  });
+  assert.equal(updated.status, 200);
+  const { connection } = await updated.json();
+  assert.equal(connection.id, id);
+  assert.equal(connection.tls, false);
+  assert.equal(connection.hasPassword, true);
+  assert.doesNotMatch(JSON.stringify(connection), /secret-pw|encryptedSecret/);
 
   assert.equal((await fetch(`${base}/api/databases/${id}/query`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
   assert.equal((await fetch(`${base}/api/databases/${id}/query`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).status, 403);
@@ -161,6 +173,8 @@ test('database query API enforces session and CSRF, and audits metadata without 
   assert.deepEqual(ok.result, fixedResult);
   assert.equal(seen[0].statement, 'SELECT secret_column FROM t');
   assert.equal(seen[0].secret, 'secret-pw');
+  assert.equal(seen[0].connection.host, 'db.internal');
+  assert.equal(seen[0].connection.tls, false);
 
   const missing = await fetch(`${base}/api/databases/00000000-0000-0000-0000-000000000000/query`, { method: 'POST', headers: authed, body: JSON.stringify({ statement: 'SELECT 1' }) });
   assert.equal(missing.status, 404);
@@ -283,7 +297,12 @@ test('database access follows the organization and the read/write permission of 
   assert.equal((await query(writer, hostOnly.id, 'select 1')).status, 404);
   assert.equal((await check(writer, hostOnly.id, 'select 1')).status, 404);
   assert.equal((await request(base, `/api/databases/${shared.id}`, writer, 'PATCH', { organizationId: orgB })).status, 403);
+  assert.equal((await request(base, `/api/databases/${shared.id}`, writer, 'PATCH', { tls: false })).status, 403);
   assert.equal((await request(base, `/api/databases/${shared.id}`, writer, 'DELETE')).status, 403);
+  const edited = await request(base, `/api/databases/${shared.id}`, master, 'PATCH', { port: 5433 });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.connection.port, 5433);
+  assert.equal(edited.body.connection.organizationId, orgA);
 
   // A Master moves the connection; access follows at once.
   const moved = await request(base, `/api/databases/${shared.id}`, master, 'PATCH', { organizationId: orgB });

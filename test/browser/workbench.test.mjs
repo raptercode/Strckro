@@ -520,7 +520,16 @@ test("database connection and Console use the real API without a real database",
   await d
     .getByRole("textbox", { name: "Password", exact: true })
     .fill("fixture-only");
+  await d.getByRole("checkbox", { name: /Connect with TLS/ }).check();
   await d.getByRole("button", { name: "Save connection", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Edit database connection" });
+  assert.equal(await edit.locator('input[name="password"]').inputValue(), "");
+  const tls = edit.getByRole("checkbox", { name: /Connect with TLS/ });
+  assert.equal(await tls.isChecked(), true);
+  await tls.uncheck();
+  await edit.getByRole("button", { name: "Save connection", exact: true }).click();
+  await page.getByText("TLS disabled", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Console", exact: true }).click();
   await page.locator("[data-screen=console][data-ready=true]").waitFor();
   await page

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.4 — 2026-12-17
+
+- Masters can edit saved database connections, including the endpoint, credentials and TLS setting. Leave the password field blank to reuse the saved password.
+
 ## 1.4.3 — 2026-12-17
 
 - Database console by organization: a Master shares a connection with an organization, and members run it with the new `database.read` or `database.write` permission. The console checks each statement as read or write while typing, refuses writes for read-only members, confirms writes, and runs SQL reads in a read-only transaction. Adds quick starts (list tables, browse a table), recent statements and CSV copy. See [access control](how-to/access-control.md#database-console). Not yet verified against a real PostgreSQL, MySQL, MongoDB or Redis server.

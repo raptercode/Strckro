@@ -194,9 +194,9 @@ export async function createApplication(options = {}) {
       if (request.method === 'POST' && databaseQueryMatch) return await handleDatabaseQuery(request, response, databaseQueryMatch[1]);
       const databaseClassifyMatch = url.pathname.match(/^\/api\/databases\/([a-f0-9-]{36})\/classify$/i);
       if (request.method === 'POST' && databaseClassifyMatch) return await handleDatabaseClassify(request, response, databaseClassifyMatch[1]);
-      const databaseDeleteMatch = url.pathname.match(/^\/api\/databases\/([a-f0-9-]{36})$/i);
-      if (request.method === 'PATCH' && databaseDeleteMatch) return await handleDatabaseUpdate(request, response, databaseDeleteMatch[1]);
-      if (request.method === 'DELETE' && databaseDeleteMatch) return await handleDatabaseDelete(request, response, databaseDeleteMatch[1]);
+      const databaseMatch = url.pathname.match(/^\/api\/databases\/([a-f0-9-]{36})$/i);
+      if (request.method === 'PATCH' && databaseMatch) return await handleDatabaseUpdate(request, response, databaseMatch[1]);
+      if (request.method === 'DELETE' && databaseMatch) return await handleDatabaseDelete(request, response, databaseMatch[1]);
       const toolMatch = url.pathname.match(/^\/api\/tools\/(nginx|certbot|git|docker|go|python|mail)\/install$/);
       if (request.method === 'POST' && toolMatch) return await handleInstall(request, response, toolMatch[1]);
       const manualToolMatch = url.pathname.match(/^\/api\/tools\/(mail)\/manual-verify$/);
@@ -253,21 +253,49 @@ export async function createApplication(options = {}) {
     return state.databaseConnections.map((connection) => describeDatabaseConnection(state, connection)).filter((connection) => connection.access.read);
   }
 
-  // Moving a connection to an organization is what opens it to that
-  // organization's members, so only a Master does it.
   async function handleDatabaseUpdate(request, response, id) {
     if (!requireSession(request, response, true)) return;
-    const organizationId = validateOrganizationId((await readJson(request)).organizationId);
+    const body = await readJson(request);
+    if (Object.hasOwn(body, 'tls') && typeof body.tls !== 'boolean') throw new InputError('TLS must be true or false.');
+    const settings = Object.fromEntries(
+      ['name', 'provider', 'host', 'port', 'database', 'username', 'tls', 'password']
+        .filter((key) => Object.hasOwn(body, key))
+        .map((key) => [key, body[key]])
+    );
+    const editsSettings = Object.keys(settings).length > 0;
+    const editsAccess = Object.hasOwn(body, 'organizationId');
+    if (!editsSettings && !editsAccess) throw new InputError('No database connection changes were supplied.');
     let updated;
     await store.update((state) => {
       const target = state.databaseConnections.find((item) => item.id === id);
       if (!target) throw new NotFoundError('Database connection was not found.');
-      const organization = organizationId ? state.organizations.find((item) => item.id === organizationId) : null;
-      if (organizationId && !organization) throw new InputError('Organization was not found.');
-      target.organizationId = organizationId;
+      const organizationId = editsAccess ? validateOrganizationId(body.organizationId) : target.organizationId;
+      const organization = editsAccess && organizationId ? state.organizations.find((item) => item.id === organizationId) : null;
+      if (editsAccess && organizationId && !organization) throw new InputError('Organization was not found.');
+      if (editsSettings) {
+        const { password, ...connection } = validateDatabaseConnectionInput({
+          ...publicDatabaseConnection(target),
+          ...settings,
+          organizationId
+        });
+        if (state.databaseConnections.some((item) => item.id !== id && item.name === connection.name)) {
+          throw new InputError('A database connection with this name already exists.');
+        }
+        if (password && !vault) throw new InputError('Credential vault is not configured. Set HOSTMGR_SECRET_KEY before saving database connectors.');
+        if (target.host !== connection.host || target.port !== connection.port) {
+          target.lastCheckedAt = null;
+          target.lastStatus = null;
+        }
+        Object.assign(target, connection);
+        if (Object.hasOwn(settings, 'password')) target.encryptedSecret = password ? vault.encrypt(password) : null;
+        appendAudit(state, { action: 'database.update', outcome: 'success', actor: 'owner', target: target.name, organizationId: organizationId ?? undefined, detail: `${target.provider} connector updated` });
+      }
+      if (editsAccess) {
+        target.organizationId = organizationId;
+        appendAudit(state, { action: 'database.access', outcome: 'success', actor: 'owner', target: target.name, organizationId: organizationId ?? undefined, detail: organization ? `Connection shared with organization ${organization.name}` : 'Connection limited to Masters' });
+      }
       target.updatedAt = new Date().toISOString();
       updated = target;
-      appendAudit(state, { action: 'database.access', outcome: 'success', actor: 'owner', target: target.name, organizationId: organizationId ?? undefined, detail: organization ? `Connection shared with organization ${organization.name}` : 'Connection limited to Masters' });
     });
     return sendJson(response, 200, { ok: true, connection: describeDatabaseConnection(store.snapshot(), updated) });
   }
@@ -295,7 +323,7 @@ export async function createApplication(options = {}) {
       const result = await probeDatabaseConnection(connection, secret);
       await store.update((state) => {
         const target = state.databaseConnections.find((item) => item.id === id);
-        if (!target) return;
+        if (!target || target.host !== connection.host || target.port !== connection.port) return;
         target.lastCheckedAt = new Date().toISOString();
         target.lastStatus = 'reachable';
       });
@@ -303,7 +331,7 @@ export async function createApplication(options = {}) {
     } catch (error) {
       await store.update((state) => {
         const target = state.databaseConnections.find((item) => item.id === id);
-        if (!target) return;
+        if (!target || target.host !== connection.host || target.port !== connection.port) return;
         target.lastCheckedAt = new Date().toISOString();
         target.lastStatus = 'unreachable';
       });

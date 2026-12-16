@@ -274,6 +274,7 @@ async function databases(ctx) {
         "div",
         { class: "actions" },
         link(uiText("Console"), `/databases/${c.id}/console`, "btn primary small"),
+        master && button(uiText("Edit"), () => editor(ctx, c), "small"),
         master &&
           button(
             uiText("Test"),
@@ -341,16 +342,17 @@ function shareDialog(ctx, c) {
     ),
   );
 }
-function editor(ctx) {
-  const d = ctx.dialog(uiText("Add database connection"));
+function editor(ctx, connection) {
+  const d = ctx.dialog(connection ? uiText("Edit database connection") : uiText("Add database connection"));
   const provider = field(uiText("Provider"), "provider", {
     choices: ["postgresql", "mysql", "mongodb", "redis"],
+    value: connection?.provider ?? "postgresql",
   });
   const port = field(uiText("Port"), "port", {
     type: "number",
     min: 1,
     max: 65535,
-    value: 5432,
+    value: connection?.port ?? 5432,
     required: true,
   });
   provider.control.onchange = () => {
@@ -364,15 +366,18 @@ function editor(ctx) {
   const password = field(uiText("Password"), "password", {
     type: "password",
     autocomplete: "new-password",
+    hint: connection?.hasPassword ? uiText("Leave blank to keep the saved password.") : "",
   });
   const f = form(
     async (v, f) => {
-      await ctx.api.post("/api/databases", {
-        ...v,
-        port: Number(v.port),
-        tls: f.elements.tls.checked,
-        organizationId: v.organizationId || null,
-      });
+      const { password: newPassword, removePassword, organizationId, ...fields } = v;
+      const settings = { ...fields, port: Number(v.port), tls: f.elements.tls.checked };
+      if (connection) {
+        if (removePassword || newPassword) settings.password = removePassword ? "" : newPassword;
+        await ctx.api.patch("/api/databases/" + connection.id, settings);
+      } else {
+        await ctx.api.post("/api/databases", { ...settings, password: newPassword, organizationId: organizationId || null });
+      }
       password.control.value = "";
       await d.close(true);
       ctx.toast(uiText("Connection saved"));
@@ -382,18 +387,20 @@ function editor(ctx) {
       required: true,
       pattern: "[a-z][a-z0-9-]{0,79}",
       placeholder: "app-postgres",
+      value: connection?.name ?? "",
     }),
     h("div", { class: "form-columns" }, provider, port),
-    field(uiText("Host"), "host", { value: "127.0.0.1", required: true }),
+    field(uiText("Host"), "host", { value: connection?.host ?? "127.0.0.1", required: true }),
     h(
       "div",
       { class: "form-columns" },
-      field(uiText("Database"), "database"),
-      field(uiText("Username"), "username", { autocomplete: "off" }),
+      field(uiText("Database"), "database", { value: connection?.database ?? "" }),
+      field(uiText("Username"), "username", { value: connection?.username ?? "", autocomplete: "off" }),
     ),
     password,
-    check(uiText("Connect with TLS"), "tls"),
-    field(uiText("Organization"), "organizationId", {
+    connection?.hasPassword && check(uiText("Remove saved password"), "removePassword"),
+    check(uiText("Connect with TLS"), "tls", connection?.tls ?? false, uiText("With TLS off, the connection is unencrypted.")),
+    !connection && field(uiText("Organization"), "organizationId", {
       choices: organizationChoices(ctx),
       hint: uiText("Members of this organization with database read or write can open the console. Masters always can."),
     }),
