@@ -161,7 +161,7 @@ test('a delivery is recorded as sent or failed, and a refused destination is nam
 });
 
 test('the server sends every notification through the checked sender', async () => {
-  const server = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
+  const server = await readFile(new URL('../src/routes/projects.mjs', import.meta.url), 'utf8');
   assert.match(server, /options\.webhookSender \?\? postWebhook/);
   assert.match(server, /deliverWebhook\(webhookSender, endpoint,/);
   assert.match(server, /allowPrivate: webhookAllowPrivate/);

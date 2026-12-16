@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { repositoryEndpoint } from '../src/core.mjs';
 import { prepareGitCredentials, assertSafeGitRepositoryConfig } from '../src/git-credentials.mjs';
 
 const execute = promisify(execFile);
@@ -61,7 +62,7 @@ test('Authenticated Git succeeds on the approved HTTPS authority and ignores amb
   const foreign = await endpoint(t, tls, (request, response) => { foreignRequests++; response.writeHead(403); response.end(); });
   const globalConfig = join(root, 'ambient-config');
   await writeFile(globalConfig, `[url "${foreign}/"]\n\tinsteadOf = ${origin}/\n[credential]\n\thelper = store\n`);
-  const authentication = await prepareGitCredentials({ repository: `${origin}/repo.git`, credential, vault, scratchRoot: root, environment: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${foreign}/.insteadOf`, GIT_CONFIG_VALUE_0: `${origin}/`, GIT_TRACE_CURL: '1', GIT_SSL_NO_VERIFY: '1', HOSTMGR_GIT_TOKEN_FILE: 'ambient-secret' } });
+  const authentication = await prepareGitCredentials({ allowedHosts: new URL(origin).host, repository: `${origin}/repo.git`, credential, vault, scratchRoot: root, environment: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${foreign}/.insteadOf`, GIT_CONFIG_VALUE_0: `${origin}/`, GIT_TRACE_CURL: '1', GIT_SSL_NO_VERIFY: '1', HOSTMGR_GIT_TOKEN_FILE: 'ambient-secret' } });
   t.after(authentication.cleanup);
   const result = await lsRemote(authentication, `${origin}/repo.git`, tls.certificate);
   assert.match(result.stdout, new RegExp(`${revision}\\s+refs/heads/main`));
@@ -83,7 +84,7 @@ test('Authenticated Git blocks redirects and askpass refuses a redirected author
   const foreign = await endpoint(t, tls, (request, response) => { foreignRequests++; foreignAuthorization ||= Boolean(request.headers.authorization); authenticatedRepository(request, response); });
   const origin = await endpoint(t, tls, (request, response) => { response.writeHead(302, { Location: `${foreign.replace('localhost', '127.0.0.1')}${request.url}` }); response.end(); });
   const repository = `${origin}/repo.git`;
-  const authentication = await prepareGitCredentials({ repository, credential, vault, scratchRoot: root });
+  const authentication = await prepareGitCredentials({ allowedHosts: new URL(repository).host, repository, credential, vault, scratchRoot: root });
   t.after(authentication.cleanup);
   await assert.rejects(lsRemote(authentication, repository, tls.certificate));
   assert.equal(foreignRequests, 0);
@@ -96,7 +97,7 @@ test('Existing repository transport overrides are refused before authenticated f
   const root = await workspace(t);
   const repository = join(root, 'checkout');
   await execute('git', ['init', repository]);
-  const authentication = await prepareGitCredentials({ repository: 'https://localhost/repo.git', credential, vault, scratchRoot: root });
+  const authentication = await prepareGitCredentials({ allowedHosts: 'localhost', repository: 'https://localhost/repo.git', credential, vault, scratchRoot: root });
   t.after(authentication.cleanup);
   await assertSafeGitRepositoryConfig(repository, authentication);
   for (const key of ['url.https://other.example/.insteadOf', 'http.https://localhost/.followRedirects', 'credential.helper']) {
@@ -108,17 +109,28 @@ test('Existing repository transport overrides are refused before authenticated f
 
 test('Authentication preparation cleans up on decryption failure and rejects host/userinfo mismatches', async (t) => {
   const root = await workspace(t);
-  await assert.rejects(prepareGitCredentials({ repository: 'https://localhost/repo.git', credential, vault: { decrypt: () => { throw new Error('Fixture decryption failed'); } }, scratchRoot: root }), /Fixture decryption failed/);
+  await assert.rejects(prepareGitCredentials({ allowedHosts: 'localhost', repository: 'https://localhost/repo.git', credential, vault: { decrypt: () => { throw new Error('Fixture decryption failed'); } }, scratchRoot: root }), /Fixture decryption failed/);
   assert.deepEqual(await readdir(root), []);
-  for (const repository of ['https://elsewhere.example/repo.git', 'https://username@localhost/repo.git', 'http://localhost/repo.git']) await assert.rejects(prepareGitCredentials({ repository, credential, vault, scratchRoot: root }), /plain HTTPS/);
+  for (const repository of ['https://elsewhere.example/repo.git', 'https://username@localhost/repo.git', 'http://localhost/repo.git']) await assert.rejects(prepareGitCredentials({ allowedHosts: 'localhost', repository, credential, vault, scratchRoot: root }), /plain HTTPS/);
   assert.deepEqual(await readdir(root), []);
 });
 
 test('Authenticated URLs normalize the default HTTPS port and pin English prompts', async (t) => {
   const root = await workspace(t);
-  const authentication = await prepareGitCredentials({ repository: 'https://localhost:443/repo.git', credential, vault, scratchRoot: root, environment: { ...process.env, LC_ALL: 'th_TH.UTF-8', LANG: 'th_TH.UTF-8' } });
+  const authentication = await prepareGitCredentials({ allowedHosts: 'localhost', repository: 'https://localhost:443/repo.git', credential, vault, scratchRoot: root, environment: { ...process.env, LC_ALL: 'th_TH.UTF-8', LANG: 'th_TH.UTF-8' } });
   t.after(authentication.cleanup);
   assert.equal(authentication.repository, 'https://localhost/repo.git');
   assert.equal(authentication.env.HOSTMGR_GIT_AUTHORITY, 'localhost');
   assert.equal(authentication.env.LC_ALL, 'C');
+});
+
+test('repository policy matches the exact HTTPS authority or SSH host before transport setup', () => {
+  for (const url of ['https://github.com/acme/app.git', 'git@gitlab.com:acme/app.git']) {
+    assert.equal(repositoryEndpoint(url, '').repository, url);
+  }
+  assert.equal(repositoryEndpoint('https://forge.internal:8443/acme/app.git', 'forge.internal:8443').host, 'forge.internal:8443');
+  assert.equal(repositoryEndpoint('git@forge.internal:acme/app.git', 'forge.internal').host, 'forge.internal');
+  for (const url of ['https://forge.internal/acme/app.git', 'https://github.com.example/acme/app.git', 'https://github.com:8443/acme/app.git', 'git@forge.internal:acme/app.git', 'https://[::1]/acme/app.git']) {
+    assert.throws(() => repositoryEndpoint(url, ''), /not approved/);
+  }
 });

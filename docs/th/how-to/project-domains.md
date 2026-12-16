@@ -14,3 +14,5 @@
 การลบโดเมนอัปเดต managed route ด้วย หากลบไม่ผ่าน รายการที่บันทึกกับ route ที่ยังทำงานอาจไม่ตรงกัน หน้าต่างจะเก็บ error และมีปุ่มลองลบจาก Nginx อีกครั้งแม้ลบโดเมนสุดท้ายแล้ว แอปยังทำงานที่พอร์ตเดิม
 
 ใช้ลำดับ Add / configure / Verify ตามแนวทาง [Vercel](https://vercel.com/docs/domains/working-with-domains/add-a-domain) แต่ใช้ DNS และ certificate ของ host นี้ ขอบเขตรอบนี้ไม่รวม redirect, เพิ่ม www อัตโนมัติ, wildcard, แก้ DNS ผ่าน provider หรือจัดการ registrar
+
+เผยแพร่โดยไม่เปิดพอร์ต: [Cloudflare Tunnel](cloudflare-tunnel.md)

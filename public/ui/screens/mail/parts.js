@@ -1,5 +1,15 @@
+import { uiText } from "../../core/i18n.js";
 import { h, icon, button, badge, copy, when } from "../../core/dom.js";
-import { DNS_KINDS, dnsStatus } from "./model.js";
+import { DNS_KINDS, dnsStatus, generatePassword } from "./model.js";
+
+export function mailboxPasswordGenerator(field) {
+  return button(uiText("Generate & copy"), async () => {
+    field.control.type = "text";
+    field.control.value = generatePassword();
+    field.control.dispatchEvent(new Event("input", { bubbles: true }));
+    await copy(field.control.value);
+  }, "small");
+}
 
 const copyable = (label, value) =>
   h(
@@ -7,8 +17,8 @@ const copyable = (label, value) =>
     { class: "copyable" },
     h("code", {}, value),
     button(icon("copy"), () => copy(value), "icon", {
-      "aria-label": `คัดลอก ${label}`,
-      title: "คัดลอก",
+      "aria-label": uiText("Copy {0}", label),
+      title: uiText("Copy"),
     }),
   );
 
@@ -19,11 +29,11 @@ export function dnsRecords(entry) {
     return h(
       "p",
       { class: "muted" },
-      "บันทึก mail hostname ก่อน ระบบจึงจะสร้าง DNS records ของโดเมนนี้ได้",
+      uiText("Save the mail hostname to generate this domain’s DNS records."),
     );
   return h(
     "div",
-    { class: "dns-records", role: "list", "aria-label": `DNS records ของ ${entry.domain}` },
+    { class: "dns-records", role: "list", "aria-label": uiText("DNS records for {0}", entry.domain) },
     ...DNS_KINDS.map((kind) => {
       const record = entry.records[kind];
       const provider = record.provider || {};
@@ -46,13 +56,13 @@ export function dnsRecords(entry) {
         h(
           "div",
           { class: "dns-field" },
-          h("small", {}, "Host / Name"),
+          h("small", {}, uiText("Host / Name")),
           copyable(`${kind.toUpperCase()} host`, provider.host),
         ),
         h(
           "div",
           { class: "dns-field" },
-          h("small", {}, "Value"),
+          h("small", {}, uiText("Value")),
           copyable(`${kind.toUpperCase()} value`, provider.value ?? record.value),
         ),
         h(
@@ -67,16 +77,16 @@ export function dnsRecords(entry) {
 }
 
 const OUTBOUND = {
-  open: ["เปิด", "success"],
-  filtered: ["ถูกกรอง", "warn"],
-  blocked: ["ถูกบล็อก", "danger"],
+  open: [uiText("Open"), "success"],
+  filtered: [uiText("Filtered"), "warn"],
+  blocked: [uiText("Blocked"), "danger"],
 };
 const INBOUND = {
-  allowed: ["อนุญาต", "success"],
-  blocked: ["ถูกบล็อก", "danger"],
-  unknown: ["ไม่ทราบ", "neutral"],
+  allowed: [uiText("Allowed"), "success"],
+  blocked: [uiText("Blocked"), "danger"],
+  unknown: [uiText("Unknown"), "neutral"],
 };
-const SERVICES = { 25: "SMTP รับเมล", 587: "Submission ส่งจากโปรแกรมเมล", 993: "IMAPS อ่านจากโปรแกรมเมล" };
+const SERVICES = { 25: uiText("SMTP incoming mail"), 587: uiText("Submission from mail clients"), 993: uiText("IMAPS mail access") };
 
 function portList(title, hint, ports, tones, describe) {
   return h(
@@ -88,7 +98,7 @@ function portList(title, hint, ports, tones, describe) {
       "ul",
       { class: "port-list" },
       ...(ports || []).map((item) => {
-        const [label, tone] = tones[item.status] || ["ไม่ทราบ", "neutral"];
+        const [label, tone] = tones[item.status] || [uiText("Unknown"), "neutral"];
         return h(
           "li",
           {},
@@ -104,33 +114,33 @@ function portList(title, hint, ports, tones, describe) {
 // The result of the connectivity check as two short lists instead of raw JSON.
 export function portReadout(readiness) {
   if (!readiness?.outbound && !readiness?.inbound)
-    return h("p", { class: "muted" }, "ยังไม่ได้ตรวจ connectivity");
+    return h("p", { class: "muted" }, uiText("Connectivity not checked yet"));
   return h(
     "div",
     { class: "port-readout" },
     readiness.outbound &&
       portList(
-        "ขาออก (ส่งเมล)",
-        "ต่อออกไปยัง SMTP ภายนอกได้หรือไม่",
+        uiText("Outbound (sending)"),
+        uiText("Connectivity to external SMTP servers"),
         readiness.outbound.ports,
         OUTBOUND,
         (item) => item.detail || item.target || "",
       ),
     readiness.inbound &&
       portList(
-        "ขาเข้า (firewall ของ host)",
-        "เฉพาะ policy ของ UFW บนเครื่องนี้ ไม่ได้ยืนยัน firewall ของผู้ให้บริการ",
+        uiText("Inbound (host firewall)"),
+        uiText("Reports local UFW policy. Your provider may have separate firewall rules."),
         readiness.inbound.ports,
         INBOUND,
         (item) => SERVICES[item.port] || item.detail || "",
       ),
-    readiness.checkedAt && h("small", {}, "ตรวจล่าสุด ", when(readiness.checkedAt)),
+    readiness.checkedAt && h("small", {}, uiText("Last checked "), when(readiness.checkedAt)),
   );
 }
 
 const MODES = {
-  direct: "Direct MX — ส่งตรงผ่านพอร์ต 25",
-  "relay-587": "SMTP relay — พอร์ต 587",
-  "relay-2525": "SMTP relay — พอร์ต 2525",
+  direct: uiText("Direct MX — port 25"),
+  "relay-587": uiText("SMTP relay — port 587"),
+  "relay-2525": uiText("SMTP relay — port 2525"),
 };
-export const deliveryLabel = (mode) => MODES[mode] || "ยังไม่ได้เลือก";
+export const deliveryLabel = (mode) => MODES[mode] || uiText("Not selected");

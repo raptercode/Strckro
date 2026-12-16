@@ -1,3 +1,4 @@
+import { uiText } from "../core/i18n.js";
 import {
   h,
   link,
@@ -39,7 +40,7 @@ function preference(title, description, body) {
 }
 async function account(ctx) {
   ctx.root.replaceChildren(
-    heading("Account & CLI", "บัญชีของคุณ สิทธิ์สำหรับ CLI และการเชื่อมต่อ AI"),
+    heading(uiText("Account & CLI"), uiText("Your account, CLI permissions and AI access.")),
   );
   const sections = h("div", { class: "stack" });
   ctx.root.append(sections);
@@ -68,26 +69,26 @@ async function account(ctx) {
             h(
               "small",
               {},
-              `${t.projectSlug || "ทุกโปรเจค"} · ${t.scopes.join(", ")}`,
+              `${t.projectSlug || uiText("All projects")} · ${t.scopes.join(", ")}`,
             ),
-            h("small", {}, "หมดอายุ ", when(t.expiresAt)),
+            h("small", {}, uiText("Expires "), when(t.expiresAt)),
           ),
           h(
             "div",
             { class: "actions" },
             badge(
-              t.revokedAt ? "Revoked" : "Active",
+              t.revokedAt ? uiText("Revoked") : uiText("Active"),
               t.revokedAt ? "neutral" : "success",
             ),
             !t.revokedAt &&
               button(
-                "Revoke",
+                uiText("Revoke"),
                 async () => {
                   if (
                     !(await ctx.confirm(
-                      "ถอนสิทธิ์ token?",
-                      `${t.name} จะใช้งานต่อไม่ได้ทันที`,
-                      "Revoke",
+                      uiText("Revoke token?"),
+                      uiText("{0} will stop working immediately.", t.name),
+                      uiText("Revoke"),
                     ))
                   )
                     return;
@@ -108,8 +109,8 @@ async function account(ctx) {
     if (!items.length)
       tokenList.append(
         empty(
-          "ยังไม่มี CLI token",
-          "ใช้ skctl login หรือสร้าง token สำหรับ automation",
+          uiText("No CLI tokens yet"),
+          uiText("Use skctl login or create an automation token."),
         ),
       );
   };
@@ -117,32 +118,32 @@ async function account(ctx) {
   const f = form(
     async (v, f) => {
       const scopes = new FormData(f).getAll("scope");
-      if (!scopes.length) throw new Error("เลือกสิทธิ์อย่างน้อยหนึ่งรายการ");
+      if (!scopes.length) throw new Error(uiText("Select at least one permission."));
       const result = await ctx.api.post("/api/cli/tokens", {
         name: v.name,
         projectSlug: v.projectSlug || null,
         expiresInDays: Number(v.days),
         scopes,
       });
-      secretReveal("CLI token — แสดงครั้งเดียว", result.token);
+      secretReveal(uiText("CLI token — shown once"), result.token);
       render((await ctx.api.get("/api/cli/tokens", { ttl: 0 })).tokens || []);
       f.elements.name.value = "";
     },
-    field("Token name", "name", {
+    field(uiText("Token name"), "name", {
       required: true,
       maxLength: 80,
-      placeholder: "Laptop / AI assistant / CI",
+      placeholder: uiText("Laptop / AI assistant / CI"),
     }),
     h(
       "div",
       { class: "form-columns" },
-      field("Project scope", "projectSlug", {
+      field(uiText("Project scope"), "projectSlug", {
         choices: [
-          ["", "ทุกโปรเจคที่บัญชีเข้าถึงได้"],
+          ["", uiText("All accessible projects")],
           ...(projectData.projects || []).map((p) => [p.slug, p.name]),
         ],
       }),
-      field("อายุ (วัน)", "days", {
+      field(uiText("Lifetime (days)"), "days", {
         type: "number",
         min: 1,
         max: 90,
@@ -150,8 +151,8 @@ async function account(ctx) {
         required: true,
       }),
     ),
-    h("fieldset", {}, h("legend", {}, "Allowed permissions"), scopeList),
-    h("div", { class: "form-actions" }, submit("Create CLI token")),
+    h("fieldset", {}, h("legend", {}, uiText("Allowed permissions")), scopeList),
+    h("div", { class: "form-actions" }, submit(uiText("Create CLI token"))),
   );
   const connection = h(
     "div",
@@ -159,7 +160,7 @@ async function account(ctx) {
     h(
       "div",
       { class: "notice" },
-      "เชื่อมเครื่องผ่าน browser หรือคัดลอกลิงก์ด้วย --no-browser",
+      uiText("Connect through the browser or copy the link with --no-browser."),
     ),
     h(
       "pre",
@@ -168,40 +169,40 @@ async function account(ctx) {
         location.origin +
         " --no-browser",
     ),
-    button("คัดลอกคำสั่ง", () =>
+    button(uiText("Copy command"), () =>
       copy("skctl login --server " + location.origin + " --no-browser"),
     ),
     f,
   );
   const cli = preference(
-    "CLI & AI access",
-    "สร้าง token เฉพาะสิทธิ์ที่ต้องใช้ ใช้กับ --token หรือ STRCKRO_TOKEN ค่าจริงแสดงครั้งเดียวและไม่บันทึกใน browser storage",
+    uiText("CLI & AI access"),
+    uiText("Grant only the required permissions. Use --token or STRCKRO_TOKEN. The token is shown once and is not saved in browser storage."),
     connection,
   );
   cli.id = "cli-access";
   sections.append(
     cli,
     panel(
-      "Personal access tokens",
-      "สิทธิ์ถูกตรวจร่วมกับบัญชีและองค์กรปัจจุบันทุกครั้ง",
+      uiText("Personal access tokens"),
+      uiText("Permissions are checked against your current account and organization on every request."),
       tokenList,
     ),
   );
-  const current = field("Current password", "currentPassword", {
+  const current = field(uiText("Current password"), "currentPassword", {
     type: "password",
     required: true,
     autocomplete: "current-password",
     maxLength: 128,
   });
-  const next = field("New password", "newPassword", {
+  const next = field(uiText("New password"), "newPassword", {
     type: "password",
     required: true,
     minLength: 12,
     maxLength: 128,
     autocomplete: "new-password",
-    hint: "อย่างน้อย 12 ตัว มีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก ตัวเลข และสัญลักษณ์",
+    hint: uiText("Use at least 12 characters with uppercase and lowercase letters, a number and a symbol."),
   });
-  const confirmation = field("Confirm new password", "confirm", {
+  const confirmation = field(uiText("Confirm new password"), "confirm", {
     type: "password",
     required: true,
     minLength: 12,
@@ -210,12 +211,12 @@ async function account(ctx) {
   });
   sections.append(
     preference(
-      "Change password",
-      "ยืนยันรหัสผ่านเดิมเพื่อเปลี่ยน Session อื่นจะถูกออกจากระบบ และ token ที่ผูกกับเวอร์ชันบัญชีเดิมจะถูกยกเลิก",
+      uiText("Change password"),
+      uiText("Confirm your current password. Other sessions will sign out and tokens issued for the previous account version will be revoked."),
       form(
         async (v) => {
           if (v.newPassword !== v.confirm)
-            throw new Error("รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน");
+            throw new Error(uiText("The new passwords do not match"));
           await ctx.api.post("/api/settings/password", {
             currentPassword: v.currentPassword,
             newPassword: v.newPassword,
@@ -224,13 +225,13 @@ async function account(ctx) {
             next.control.value =
             confirmation.control.value =
               "";
-          ctx.toast("เปลี่ยนรหัสผ่านแล้ว");
+          ctx.toast(uiText("Password changed"));
           location.assign("/settings/account");
         },
         current,
         next,
         confirmation,
-        submit("Change password"),
+        submit(uiText("Change password")),
       ),
     ),
   );
@@ -238,8 +239,8 @@ async function account(ctx) {
 async function deviceApproval(ctx, root, code) {
   const body = h("div", { class: "stack" });
   const box = preference(
-    "CLI login request",
-    "อนุมัติเฉพาะคำขอที่คุณเริ่มเอง ตรวจว่ารหัสตรงกับ terminal",
+    uiText("CLI login request"),
+    uiText("Approve only requests you started. Match the code to the one in your terminal."),
     body,
   );
   root.append(box);
@@ -254,14 +255,14 @@ async function deviceApproval(ctx, root, code) {
       h(
         "p",
         {},
-        `${d.name} · ${d.projectSlug || "ทุกโปรเจค"} · ${d.expiresInDays} วัน`,
+        uiText("{0} · {1} · {2} days", d.name, d.projectSlug || uiText("All projects"), d.expiresInDays),
       ),
       h("p", { class: "muted" }, d.scopes.join(", ")),
       actions,
     );
     for (const [approve, label] of [
-      [true, "อนุมัติ CLI"],
-      [false, "ปฏิเสธ"],
+      [true, uiText("Approve CLI")],
+      [false, uiText("Deny")],
     ])
       actions.append(
         button(
@@ -279,8 +280,8 @@ async function deviceApproval(ctx, root, code) {
                   "div",
                   { class: "notice" },
                   approve
-                    ? "อนุมัติแล้ว กลับไปที่ terminal ได้เลย"
-                    : "ปฏิเสธการเข้าสู่ระบบแล้ว",
+                    ? uiText("Approved. Return to your terminal.")
+                    : uiText("Sign-in denied"),
                 ),
               );
               const url = new URL(location.href);
@@ -300,18 +301,18 @@ async function deviceApproval(ctx, root, code) {
 }
 async function updates(ctx) {
   ctx.root.replaceChildren(
-    heading("System updates", "ตรวจ release channel และอัปเดต Strckro บน host"),
+    heading(uiText("System updates"), uiText("Check the release channel and update Strckro on this host.")),
   );
   const status = await ctx.api.get("/api/software-update", { ttl: 0 });
   if (!ctx.active()) return;
   const title =
     status.status === "available"
-      ? "A new release is ready."
+      ? uiText("A new release is ready.")
       : status.status === "current"
-        ? "You’re up to date."
+        ? uiText("You’re up to date.")
         : status.configured
-          ? "Release channel"
-          : "Update channel not configured";
+          ? uiText("Release channel")
+          : uiText("Update channel not configured");
   const command = "sudo dashboard-portal update";
   ctx.root.append(
     h(
@@ -321,7 +322,7 @@ async function updates(ctx) {
         title,
         status.issue ||
           status.update?.notes ||
-          "ตรวจลายเซ็นและ checksum ของ release ก่อนติดตั้ง",
+          uiText("Verify the release signature and checksum before installation."),
         h(
           "div",
           { class: "stack" },
@@ -330,40 +331,40 @@ async function updates(ctx) {
             { class: "key-values" },
             h("dt", {}, "Installed"),
             h("dd", {}, status.currentVersion || "—"),
-            h("dt", {}, "Available"),
+            h("dt", {}, uiText("Available")),
             h(
               "dd",
               {},
               status.update?.version || status.availableVersion || "—",
             ),
-            h("dt", {}, "Channel"),
+            h("dt", {}, uiText("Channel")),
             h("dd", {}, status.channel || "stable"),
           ),
           h(
             "p",
             { class: "notice" },
-            "SSH เข้า host แล้วรันคำสั่งด้านล่าง บริการจะรีสตาร์ตสั้น ๆ ระหว่างอัปเดต",
+            uiText("Connect to the host over SSH and run the command below. The service restarts briefly during the update."),
           ),
           h("pre", { class: "code" }, command),
-          button("Copy update command", () => copy(command)),
+          button(uiText("Copy update command"), () => copy(command)),
         ),
       ),
       preference(
-        "Operation mode",
-        "โหมดของ backend ที่ workspace นี้เชื่อมต่ออยู่",
+        uiText("Operation mode"),
+        uiText("Backend mode for this workspace."),
         h(
           "div",
           { class: "stack" },
           badge(
-            ctx.state.session.mode === "host" ? "Host" : "Local sandbox",
+            ctx.state.session.mode === "host" ? uiText("Host") : uiText("Local sandbox"),
             ctx.state.session.mode === "host" ? "success" : "pending",
           ),
           h(
             "p",
             { class: "muted" },
             ctx.state.session.mode === "host"
-              ? "คำสั่ง deploy และการติดตั้งทำงานบน host จริง"
-              : "โหมดจำลอง ไม่ควบคุม production host",
+              ? uiText("Deployments and installations run on the host.")
+              : uiText("Simulated environment"),
           ),
         ),
       ),
@@ -373,8 +374,8 @@ async function updates(ctx) {
 async function integrations(ctx) {
   ctx.root.replaceChildren(
     heading(
-      "Integrations",
-      "เชื่อม observability และระบบภายนอกด้วย project-scoped tokens",
+      uiText("Integrations"),
+      uiText("Connect monitoring and external systems using project-scoped tokens."),
     ),
   );
   const [data, projects] = await Promise.all([
@@ -391,15 +392,15 @@ async function integrations(ctx) {
           { class: "list-row" },
           h("div", {}, h("strong", {}, t.name), h("small", {}, t.projectSlug)),
           t.revokedAt
-            ? badge("Revoked")
+            ? badge(uiText("Revoked"))
             : button(
-                "Revoke",
+                uiText("Revoke"),
                 async () => {
                   if (
                     !(await ctx.confirm(
-                      "Revoke monitor token?",
+                      uiText("Revoke monitor token?"),
                       t.name,
-                      "Revoke",
+                      uiText("Revoke"),
                     ))
                   )
                     return;
@@ -417,8 +418,8 @@ async function integrations(ctx) {
     if (!items.length)
       list.append(
         empty(
-          "ยังไม่มี monitor token",
-          "สร้าง token เพื่ออ่านสถานะ deployments ของแต่ละแอป",
+          uiText("No monitor tokens yet"),
+          uiText("Create a token to read deployment status for one application."),
         ),
       );
   };
@@ -426,36 +427,36 @@ async function integrations(ctx) {
   const f = form(
     async (v) => {
       const result = await ctx.api.post("/api/monitor-tokens", v);
-      secretReveal("Monitor token", result.token);
+      secretReveal(uiText("Monitor token"), result.token);
       render(
         (await ctx.api.get("/api/monitor-tokens", { ttl: 0 })).tokens || [],
       );
     },
-    field("Token name", "name", {
+    field(uiText("Token name"), "name", {
       required: true,
       pattern: "[a-z][a-z0-9-]{0,79}",
       placeholder: "production-monitor",
     }),
-    field("Application", "projectSlug", {
+    field(uiText("Application"), "projectSlug", {
       choices: (projects.projects || []).map((p) => [p.slug, p.name]),
       required: true,
     }),
-    h("div", { class: "form-actions" }, submit("Create monitor token")),
+    h("div", { class: "form-actions" }, submit(uiText("Create monitor token"))),
   );
   ctx.root.append(
     h(
       "div",
       { class: "stack" },
       preference(
-        "Monitor access",
-        "ใช้ token อ่านสถานะ deployments ของโปรเจคเดียว เหมาะกับ monitoring service",
+        uiText("Monitor access"),
+        uiText("Read deployment status for a single project from a monitoring service."),
         f,
       ),
-      panel("Monitor tokens", "ค่า token แสดงเฉพาะตอนสร้าง", list),
+      panel(uiText("Monitor tokens"), uiText("The token is shown only at creation."), list),
       preference(
-        "Deployment notifications",
-        "Discord, Google Chat, Slack และ generic HTTPS hooks ตั้งค่าแยกตามแอป",
-        link("เลือกแอปเพื่อตั้ง Notifications →", "/projects", "btn secondary"),
+        uiText("Deployment notifications"),
+        uiText("Configure Discord, Google Chat, Slack or generic HTTPS hooks for each app."),
+        link(uiText("Choose an app to configure notifications →"), "/projects", "btn secondary"),
       ),
     ),
   );

@@ -9,7 +9,8 @@ import { releaseBlockers } from './release-guard.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const options = parseOptions(process.argv.slice(2));
-const packageInfo = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+const commit = (await capture('git', ['rev-parse', 'HEAD'], root)).trim();
+const packageInfo = JSON.parse(await capture('git', ['show', commit + ':package.json'], root));
 const version = packageInfo.version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) fatal('package.json version must use major.minor.patch format.');
 const output = resolve(options.out);
@@ -27,7 +28,10 @@ if (modified.length) console.warn(`Warning: ${modified.length} file(s) have unco
 if (untracked.length && options['allow-untracked'] !== 'yes') {
   fatal(`These files are not committed, so the release would not contain them: ${untracked.join(', ')}. Commit them (or remove them), or pass --allow-untracked=yes if leaving them out is intended.`);
 }
-await run('git', ['archive', '--format=tar.gz', `--output=${archive}`, 'HEAD'], root);
+await run('git', ['archive', '--format=tar.gz', `--output=${archive}`, commit], root);
+const installer = join(output, 'install.sh');
+await writeFile(installer, await capture('git', ['show', commit + ':install.sh'], root), { mode: 0o755 });
+await writeFile(installer + '.sha256', (await digest(installer)) + '  install.sh\n');
 const archiveSha256 = await digest(archive);
 const payload = {
   channel: options.channel ?? 'stable',
@@ -73,6 +77,7 @@ function run(command, args, cwd) {
 function capture(command, args, cwd) {
   return new Promise((resolveCapture, reject) => {
     const child = spawn(command, args, { cwd, shell: false, stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.setEncoding('utf8');
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.once('error', reject);

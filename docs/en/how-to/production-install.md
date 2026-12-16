@@ -128,3 +128,7 @@ The default stable feed is [GitHub stable.json](https://github.com/raptercode/St
 Inspect `journalctl -u dashboard-portal -u hostmgr-deploy-helper -n 100 --no-pager`, `sudo nginx -t`, host DNS and certificate issuance. HTTP 301 redirecting to healthy HTTPS is expected. An API success does not prove static files or login work. Reset a lost password with `sudo strckro --reset-pwd`; it generates a new random password, displays it once in the terminal, revokes old sessions and restarts Portal. Store the displayed password securely before closing the terminal. Keep port 3100 private and redact secrets in shared logs.
 
 Maintainers: [release guide](releasing-and-ai-handoff.md), [bootstrap hosting](bootstrap-hosting.md), [Node versions](node-versions.md).
+
+## Git hosts
+
+Git clone, fetch and branch discovery allow github.com, gitlab.com and bitbucket.org by default. For a trusted self-hosted Git service, add its exact hostname (and non-default HTTPS port if used) to the comma-separated `STRCKRO_GIT_ALLOWED_HOSTS` in the dashboard service environment and restart the dashboard. This also applies to existing projects on their next sync. Only add hosts managed by a trusted operator.

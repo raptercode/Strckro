@@ -53,12 +53,14 @@ test('re-syncing an existing project after its repository URL changes repoints o
   const projectRoot = join(root, 'projects');
   const project = { ...base, slug: 'rebased-app', protocol: 'https', repository: repoA };
 
-  const first = await cloneInSandbox(project, null, null, projectRoot);
+  // Exercise real clone/fetch with local fixtures; the production transport accepts only approved network hosts.
+  const localTransport = async ({ repository }) => ({ repository, env: process.env, cwd: root, args: [], cleanup: async () => {} });
+  const first = await cloneInSandbox(project, null, null, projectRoot, localTransport);
   assert.equal(first.status, 'synced');
   assert.equal(first.revision, execFileSync('git', ['-C', join(projectRoot, 'rebased-app', 'repository'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
   assert.equal(await readFile(join(projectRoot, 'rebased-app', 'repository', 'marker.txt'), 'utf8'), 'repo-a');
 
-  const second = await cloneInSandbox({ ...project, repository: repoB }, null, null, projectRoot);
+  const second = await cloneInSandbox({ ...project, repository: repoB }, null, null, projectRoot, localTransport);
   assert.equal(second.status, 'synced');
   assert.equal(second.revision, execFileSync('git', ['-C', join(projectRoot, 'rebased-app', 'repository'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
   assert.equal(await readFile(join(projectRoot, 'rebased-app', 'repository', 'marker.txt'), 'utf8'), 'repo-b');

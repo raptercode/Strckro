@@ -1,3 +1,4 @@
+import { language, uiText } from "../../core/i18n.js";
 // The mailbox reader: folders, a message list, one open message and a compose window.
 import { h, icon, button, empty, bytes, badge } from "../../core/dom.js";
 import { reasonLabel } from "./manage.js";
@@ -25,14 +26,14 @@ import {
   replyDraft,
 } from "./model.js";
 
-const messagePath = (mailbox, id, folder, action = "") =>
-  `/api/mail/mailboxes/${mailbox.id}/messages/${encodeURIComponent(id)}${action}?folder=${encodeURIComponent(folder)}`;
+const messagePath = (ws, mailbox, id, folder, action = "") =>
+  `${ws.mailboxPath(mailbox.id)}/messages/${encodeURIComponent(id)}${action}?folder=${encodeURIComponent(folder)}`;
 const addressOf = (mailbox) => `${mailbox.localPart}@${mailbox.domain}`;
 const people = (list) => (list || []).map(personLabel).join(", ");
 const loading = (label) =>
   h("div", { class: "skeleton", role: "status" }, h("span"), h("span"), h("span"), h("p", {}, label));
 const failure = (error, retry) =>
-  empty("โหลดอีเมลไม่สำเร็จ", error.message, button("ลองอีกครั้ง", retry));
+  empty(uiText("Could not load messages"), error.message, button(uiText("Try again"), retry));
 
 export function inboxView(ws) {
   const mailbox = ws.mailbox();
@@ -43,9 +44,9 @@ export function inboxView(ws) {
         "section",
         { class: "panel" },
         empty(
-          "ยังไม่มี mailbox",
-          "สร้าง mailbox แรกเพื่อเริ่มรับ–ส่งอีเมลจากหน้านี้",
-          button("Create a mailbox", () => ws.show({ view: "mailboxes" }), "primary"),
+          uiText("No mailboxes yet"),
+          uiText("Create your first mailbox to send and receive messages."),
+          button(uiText("Create a mailbox"), () => ws.show({ view: "mailboxes" }), "primary"),
         ),
       ),
     );
@@ -55,8 +56,12 @@ export function inboxView(ws) {
 }
 
 async function refreshFolders(ws, mailbox, token) {
-  const data = await ws.ctx.api.get(`/api/mail/mailboxes/${mailbox.id}/folders`, { ttl: 0, force: true });
+  const data = await ws.ctx.api.get(`${ws.mailboxPath(mailbox.id)}/folders`, { ttl: 0, force: true });
   if (!ws.alive(token)) return;
+  if (ws.account && ws.account.sendEnabled !== data.mailbox.sendEnabled) {
+    ws.account.sendEnabled = data.mailbox.sendEnabled;
+    return ws.ctx.reload();
+  }
   ws.folders = data.folders;
   ws.sidebar();
 }
@@ -67,10 +72,10 @@ async function list(ws, mailbox) {
   const { folder, offset } = ws.location;
   const recipients = folderShowsRecipients(folder);
   const title = h("h2", {}, folderLabel(folder));
-  const summary = h("small", {}, "กำลังโหลด…");
+  const summary = h("small", {}, uiText("Loading…"));
   const range = h("span", { class: "collection-count" });
-  const older = button(icon("chevron"), () => ws.show({ offset: offset + MAIL_PAGE_SIZE }), "icon", { "aria-label": "อีเมลที่เก่ากว่า", title: "เก่ากว่า", disabled: true });
-  const newer = button(icon("chevron-left"), () => ws.show({ offset: Math.max(0, offset - MAIL_PAGE_SIZE) }), "icon", { "aria-label": "อีเมลที่ใหม่กว่า", title: "ใหม่กว่า", disabled: offset === 0 });
+  const older = button(icon("chevron"), () => ws.show({ offset: offset + MAIL_PAGE_SIZE }), "icon", { "aria-label": uiText("Older messages"), title: uiText("Older"), disabled: true });
+  const newer = button(icon("chevron-left"), () => ws.show({ offset: Math.max(0, offset - MAIL_PAGE_SIZE) }), "icon", { "aria-label": uiText("Newer messages"), title: uiText("Newer"), disabled: offset === 0 });
   const rows = h("div", { class: "mail-list", role: "list", "aria-label": folderLabel(folder) });
   let page = null;
   // Delivery records for Sent, grouped by Message-ID. Null when unavailable.
@@ -80,7 +85,7 @@ async function list(ws, mailbox) {
   const filterNote = h("small", { class: "mail-filter-note", hidden: true });
   const chips = h(
     "div",
-    { class: "mail-filter-chips", role: "group", "aria-label": "Filter messages" },
+    { class: "mail-filter-chips", role: "group", "aria-label": uiText("Filter messages") },
     ...MAIL_FILTERS.map(([id, label]) =>
       h(
         "button",
@@ -107,7 +112,7 @@ async function list(ws, mailbox) {
   const keysToggle = h("button", {
     type: "button",
     class: "btn icon mail-keys-toggle",
-    "aria-label": "Keyboard shortcuts",
+    "aria-label": uiText("Keyboard shortcuts"),
     "aria-controls": "mail-keys-help",
     "aria-expanded": "false",
     title: MAIL_SHORTCUTS.map(([keys, what]) => `${keys}: ${what}`).join(" | "),
@@ -118,7 +123,7 @@ async function list(ws, mailbox) {
   }, "?");
 
   const flag = async (message, changes) => {
-    const result = await ctx.api.post(messagePath(mailbox, message.id, folder, "/flags"), changes);
+    const result = await ctx.api.post(messagePath(ws, mailbox, message.id, folder, "/flags"), changes);
     Object.assign(message, { seen: result.seen, flagged: result.flagged });
     paint();
     if ("seen" in changes) void refreshFolders(ws, mailbox, token).catch(() => {});
@@ -126,14 +131,14 @@ async function list(ws, mailbox) {
   const trash = async (message) => {
     if (
       folder === "Trash" &&
-      !(await ctx.confirm("ลบอีเมลถาวร?", "อีเมลใน Trash ที่ลบแล้วกู้คืนไม่ได้", "ลบถาวร"))
+      !(await ctx.confirm(uiText("Permanently delete this message?"), uiText("Messages deleted from Trash cannot be recovered."), uiText("Delete permanently")))
     )
       return;
     // Where to go once this one is gone, from the list as it is shown now.
     const shown = visible().map((item) => item.id);
     // The row stays until the server has confirmed: no optimistic delete.
-    await ctx.api.delete(messagePath(mailbox, message.id, folder));
-    ctx.toast(folder === "Trash" ? "ลบอีเมลถาวรแล้ว" : "ย้ายไป Trash แล้ว");
+    await ctx.api.delete(messagePath(ws, mailbox, message.id, folder));
+    ctx.toast(folder === "Trash" ? uiText("Message permanently deleted") : uiText("Moved to Trash"));
     if (!ws.alive(token)) return;
     // The deleted message must not stay open: the next one takes its place.
     if (ws.location.message === message.id)
@@ -144,7 +149,7 @@ async function list(ws, mailbox) {
 
   const row = (message) => {
     const who = recipients
-      ? `ถึง: ${people(message.to) || "(ไม่มีผู้รับ)"}`
+      ? uiText("To: {0}", people(message.to) || uiText("(no recipients)"))
       : personLabel(message.from);
     const open = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
@@ -156,12 +161,12 @@ async function list(ws, mailbox) {
     return h(
       "div",
       {
-        class: "mail-row" + (message.seen ? "" : " unread") + (current ? " current" : ""),
+        class: "mail-row" + (ws.readOnly() ? " mail-row-readonly" : "") + (message.seen ? "" : " unread") + (current ? " current" : ""),
         role: "listitem",
         "data-message": message.id,
       },
-      button(icon("star"), () => flag(message, { flagged: !message.flagged }), "icon mail-star" + (message.flagged ? " on" : ""), {
-        "aria-label": message.flagged ? "เอาดาวออก" : "ติดดาว",
+      !ws.readOnly() && button(icon("star"), () => flag(message, { flagged: !message.flagged }), "icon mail-star" + (message.flagged ? " on" : ""), {
+        "aria-label": message.flagged ? uiText("Remove star") : uiText("Add star"),
         "aria-pressed": String(message.flagged),
       }),
       h(
@@ -177,20 +182,20 @@ async function list(ws, mailbox) {
           "span",
           { class: "mail-row-text" },
           deliveryOf(message) && deliveryBadge(deliveryOf(message)),
-          h("b", {}, message.subject || "(ไม่มีหัวข้อ)"),
-          message.snippet && h("span", {}, ` — ${message.snippet}`),
+          h("b", {}, message.subject || uiText("(no subject)")),
+          message.snippet && h("span", { class: "mail-row-snippet" }, message.snippet),
         ),
-        message.hasAttachments && h("span", { class: "mail-row-clip", title: "มีไฟล์แนบ" }, icon("clip")),
+        message.hasAttachments && h("span", { class: "mail-row-clip", title: uiText("Has attachments") }, icon("clip")),
         h("time", { class: "mail-row-date", dateTime: message.date, title: formatMailDateLong(message.date) }, formatMailDate(message.date)),
       ),
-      h(
+      !ws.readOnly() && h(
         "div",
         { class: "mail-row-actions" },
         button(icon("mail"), () => flag(message, { seen: !message.seen }), "icon", {
-          "aria-label": message.seen ? "ทำเครื่องหมายว่ายังไม่อ่าน" : "ทำเครื่องหมายว่าอ่านแล้ว",
-          title: message.seen ? "ยังไม่อ่าน" : "อ่านแล้ว",
+          "aria-label": message.seen ? uiText("Mark as unread") : uiText("Mark as read"),
+          title: message.seen ? uiText("Unread") : uiText("Read"),
         }),
-        button(icon("trash"), () => trash(message), "icon", { "aria-label": "ลบอีเมล", title: folder === "Trash" ? "ลบถาวร" : "ลบ" }),
+        button(icon("trash"), () => trash(message), "icon", { "aria-label": uiText("Delete message"), title: folder === "Trash" ? uiText("Delete permanently") : uiText("Delete") }),
       ),
     );
   };
@@ -210,26 +215,26 @@ async function list(ws, mailbox) {
     const first = page.total ? offset + 1 : 0;
     const last = Math.min(page.total, offset + page.messages.length);
     summary.textContent = page.total
-      ? `${page.total.toLocaleString("th-TH")} ฉบับ${page.unread ? ` · ยังไม่อ่าน ${page.unread.toLocaleString("th-TH")}` : ""}`
-      : "ว่าง";
-    range.textContent = page.total ? `${first}–${last} จาก ${page.total}` : "";
+      ? uiText("{0} messages{1}", page.total.toLocaleString(language), page.unread ? uiText(" · {0} unread", page.unread.toLocaleString(language)) : "")
+      : uiText("Empty");
+    range.textContent = page.total ? uiText("{0}–{1} of {2}", first, last, page.total) : "";
     older.disabled = offset + MAIL_PAGE_SIZE >= page.total;
     const shown = visible();
     const moreThanThisPage = offset > 0 || offset + page.messages.length < page.total;
     filterNote.hidden = !(filter !== "all" && moreThanThisPage);
-    filterNote.textContent = "Filter applies to this page only.";
+    filterNote.textContent = uiText("Filter applies to this page only.");
     rows.replaceChildren(
       ...(shown.length
         ? shown.map(row)
         : page.messages.length
-          ? [empty("No messages on this page match this filter.", "")]
+          ? [empty(uiText("No messages on this page match this filter."), "")]
           : [
             empty(
-              `ไม่มีอีเมลใน ${folderLabel(folder)}`,
+              uiText("No messages in {0}", folderLabel(folder)),
               folder === "INBOX"
-                ? `อีเมลที่ส่งถึง ${addressOf(mailbox)} จะแสดงที่นี่`
+                ? uiText("Messages sent to {0} will appear here.", addressOf(mailbox))
                 : folder === "Sent"
-                  ? "อีเมลที่ส่งจากหน้านี้หรือจากโปรแกรมอีเมลจะแสดงที่นี่"
+                  ? uiText("Messages sent here or from your mail client will appear here.")
                   : "",
             ),
           ]),
@@ -241,13 +246,13 @@ async function list(ws, mailbox) {
       const [, data, records] = await Promise.all([
         refreshFolders(ws, mailbox, token),
         ctx.api.get(
-          `/api/mail/mailboxes/${mailbox.id}/messages?folder=${encodeURIComponent(folder)}&offset=${offset}&limit=${MAIL_PAGE_SIZE}`,
+          `${ws.mailboxPath(mailbox.id)}/messages?folder=${encodeURIComponent(folder)}&offset=${offset}&limit=${MAIL_PAGE_SIZE}`,
           { ttl: 0, force: true },
         ),
         // Sent only. Not for everyone (403) and not always available: no badges then.
-        folder === "Sent"
+        folder === "Sent" && !ws.account
           ? ctx.api
-              .get(`/api/mail/mailboxes/${mailbox.id}/delivery?limit=100&hours=168`, { ttl: 0, force: true })
+              .get(`${ws.mailboxPath(mailbox.id)}/delivery?limit=100&hours=168`, { ttl: 0, force: true })
               .then((result) => result.records)
               .catch(() => null)
           : null,
@@ -267,7 +272,7 @@ async function list(ws, mailbox) {
     }
   }
 
-  const readerPane = h("section", { class: "mail-readerpane", "aria-label": "Message" });
+  const readerPane = h("section", { class: "mail-readerpane", "aria-label": uiText("Message") });
   const split = h(
     "div",
     { class: "mail-split", "data-open": String(!!ws.location.message) },
@@ -284,7 +289,7 @@ async function list(ws, mailbox) {
           range,
           newer,
           older,
-          button(icon("refresh"), () => load(), "icon", { "aria-label": "โหลดอีเมลใหม่", title: "Refresh" }),
+          button(icon("refresh"), () => load(), "icon", { "aria-label": uiText("Refresh messages"), title: uiText("Refresh") }),
         ),
       ),
       h("div", { class: "mail-filter-bar" }, chips, filterNote, keysToggle),
@@ -321,6 +326,7 @@ async function list(ws, mailbox) {
   let deleting = false;
   // Called by the keyboard listener in mail.js. Returns true when it acted.
   ws.keys = (action) => {
+    if (ws.readOnly() && !["next", "prev", "close"].includes(action)) return false;
     const shown = visible();
     const openId = ws.location.message;
     const current = page?.messages.find((item) => item.id === openId);
@@ -380,7 +386,7 @@ async function list(ws, mailbox) {
   };
   ws.main.replaceChildren(split);
   ws.listLive = true;
-  rows.replaceChildren(loading("กำลังโหลดอีเมล…"));
+  rows.replaceChildren(loading(uiText("Loading messages…")));
   // New mail shows up by itself while the first page is open.
   ws.tick = offset === 0 ? () => load(true) : null;
   ws.select();
@@ -388,11 +394,11 @@ async function list(ws, mailbox) {
 }
 
 const deliveryBadge = (summary) =>
-  h("span", { class: `badge ${summary.tone} mail-delivery-badge`, title: "Delivery status" }, h("i"), summary.label);
+  h("span", { class: `badge ${summary.tone} mail-delivery-badge`, title: uiText("Delivery status") }, h("i"), summary.label);
 
 // One line per recipient. Server text is put in as text nodes only.
 const deliveryBlock = (records) => [
-  h("small", {}, "Delivery"),
+  h("small", {}, uiText("Delivery")),
   h(
     "ul",
     { class: "mail-delivery-list" },
@@ -415,31 +421,20 @@ const readerEmpty = () =>
     "div",
     { class: "mail-reader-empty" },
     icon("mail"),
-    h("p", {}, "Select a message to read it"),
+    h("p", {}, uiText("Select a message to read it")),
   );
 
-function messageBody(message, state, repaint) {
+function messageBody(message, state) {
   if (message.html && state.mode === "html") {
-    const frame = h("iframe", {
+    return h("iframe", {
       class: "mail-frame",
-      title: "เนื้อหาอีเมล",
+      title: uiText("Message body"),
       // No allow-scripts and no allow-same-origin: the sender's markup is inert and
       // has no access to this page. Links open in a new tab outside the sandbox.
       sandbox: "allow-popups allow-popups-to-escape-sandbox",
       referrerPolicy: "no-referrer",
       srcdoc: mailHtmlDocument(message.html, { images: state.images }),
     });
-    return [
-      hasRemoteContent(message.html) &&
-        !state.images &&
-        h(
-          "p",
-          { class: "notice mail-remote" },
-          "รูปและเนื้อหาจากภายนอกถูกปิดไว้ เพื่อไม่ให้ผู้ส่งรู้ว่าคุณเปิดอ่าน ",
-          button("แสดงรูป", () => { state.images = true; repaint(); }, "small"),
-        ),
-      h("div", { class: "mail-frame-card" }, frame),
-    ];
   }
   const text = message.text || "";
   return h(
@@ -451,7 +446,7 @@ function messageBody(message, state, repaint) {
             ? h("a", { href: part.href, target: "_blank", rel: "noopener noreferrer" }, part.text)
             : part.text,
         )
-      : h("span", { class: "muted" }, "(อีเมลนี้ไม่มีข้อความ)"),
+      : h("span", { class: "muted" }, uiText("(This message has no text.)")),
   );
 }
 
@@ -467,55 +462,69 @@ async function reader(ws, mailbox) {
     void ws.reloadList?.(true);
   };
   const backButton = button([icon("back"), h("span", {}, folderLabel(folder))], () => back(), "ghost");
-  const pane = h("div", { class: "mail-reader" }, loading("กำลังเปิดอีเมล…"));
+  const pane = h("div", { class: "mail-reader" }, loading(uiText("Opening message…")));
   ws.readerPane.replaceChildren(h("header", { class: "mail-reader-bar" }, backButton), pane);
   let message;
   try {
-    message = (await ctx.api.get(messagePath(mailbox, id, folder), { ttl: 0, force: true })).message;
+    message = (await ctx.api.get(messagePath(ws, mailbox, id, folder), { ttl: 0, force: true })).message;
   } catch (error) {
     if (!live()) return;
     pane.replaceChildren(
       error.status === 404
-        ? empty("ไม่พบอีเมลนี้", "อาจถูกย้ายหรือลบจากโปรแกรมอีเมลอื่นแล้ว", button(`กลับไป ${folderLabel(folder)}`, () => back(true), "primary"))
+        ? empty(uiText("Message not found"), uiText("It may have been moved or deleted in another mail client."), button(uiText("Back to {0}", folderLabel(folder)), () => back(true), "primary"))
         : failure(error, () => reader(ws, mailbox)),
     );
     return;
   }
   if (!live()) return;
-  if (!message.seen)
+  if (!message.seen && !ws.readOnly())
     void ctx.api
-      .post(messagePath(mailbox, id, folder, "/flags"), { seen: true })
+      .post(messagePath(ws, mailbox, id, folder, "/flags"), { seen: true })
       .then(() => ws.reloadList?.(true))
       .catch(() => {});
 
   const own = addressOf(mailbox);
   const compose = (mode) => ws.composer.open({ ...replyDraft(message, own, mode, folder), from: mailbox.id });
   const move = async (to, done) => {
-    await ctx.api.post(messagePath(mailbox, id, folder, "/move"), { to });
+    await ctx.api.post(messagePath(ws, mailbox, id, folder, "/move"), { to });
     ctx.toast(done);
     back(true);
   };
   const remove = async () => {
     if (
       folder === "Trash" &&
-      !(await ctx.confirm("ลบอีเมลถาวร?", "อีเมลใน Trash ที่ลบแล้วกู้คืนไม่ได้", "ลบถาวร"))
+      !(await ctx.confirm(uiText("Permanently delete this message?"), uiText("Messages deleted from Trash cannot be recovered."), uiText("Delete permanently")))
     )
       return;
     // The list owns deletion so the next message opens afterwards.
     if (ws.deleteById) return ws.deleteById(id);
-    await ctx.api.delete(messagePath(mailbox, id, folder));
-    ctx.toast(folder === "Trash" ? "ลบอีเมลถาวรแล้ว" : "ย้ายไป Trash แล้ว");
+    await ctx.api.delete(messagePath(ws, mailbox, id, folder));
+    ctx.toast(folder === "Trash" ? uiText("Message permanently deleted") : uiText("Moved to Trash"));
     back(true);
   };
-  ws.readerActions = { id, reply: () => compose("reply"), forward: () => compose("forward") };
+  if (mailbox.sendEnabled !== false) ws.readerActions = { id, reply: () => compose("reply"), forward: () => compose("forward") };
   const unread = async () => {
-    await ctx.api.post(messagePath(mailbox, id, folder, "/flags"), { seen: false });
+    await ctx.api.post(messagePath(ws, mailbox, id, folder, "/flags"), { seen: false });
     back(true);
   };
   const state = { mode: message.html ? "html" : "text", images: false };
   const manyRecipients = (message.to?.length || 0) + (message.cc?.length || 0) > 1;
   const body = h("div", { class: "mail-body" });
-  const deliverySlot = h("section", { class: "mail-delivery", "aria-label": "Delivery", hidden: true });
+  const remoteNotice = hasRemoteContent(message.html) && h(
+    "div",
+    { class: "mail-remote", hidden: true },
+    h("span", {}, uiText("Remote images hidden for privacy")),
+    button(
+      uiText("Show images"),
+      () => {
+        state.images = true;
+        paintBody();
+        body.querySelector("iframe")?.focus();
+      },
+      "small",
+    ),
+  );
+  const deliverySlot = h("section", { class: "mail-delivery", "aria-label": uiText("Delivery"), hidden: true });
   if (folder === "Sent") {
     ws.paintDelivery = () => {
       const records = ws.delivery?.get(normaliseMessageId(message.messageId));
@@ -524,23 +533,26 @@ async function reader(ws, mailbox) {
     };
     ws.paintDelivery();
   }
-  const paintBody = () => body.replaceChildren(messageBody(message, state, paintBody));
+  const paintBody = () => {
+    body.replaceChildren(messageBody(message, state));
+    if (remoteNotice) remoteNotice.hidden = state.mode !== "html" || state.images;
+  };
 
   pane.replaceChildren(
     h(
       "header",
       { class: "mail-reader-head" },
-      h("h2", { class: "mail-subject" }, message.subject || "(ไม่มีหัวข้อ)"),
-      h(
+      h("h2", { class: "mail-subject" }, message.subject || uiText("(no subject)")),
+      !ws.readOnly() && h(
         "div",
         { class: "actions" },
-        button([icon("reply"), h("span", {}, "Reply")], () => compose("reply")),
-        manyRecipients && button("Reply all", () => compose("reply-all")),
-        button([icon("forward"), h("span", {}, "Forward")], () => compose("forward")),
+        mailbox.sendEnabled !== false && button([icon("reply"), h("span", {}, uiText("Reply"))], () => compose("reply")),
+        mailbox.sendEnabled !== false && manyRecipients && button(uiText("Reply all"), () => compose("reply-all")),
+        mailbox.sendEnabled !== false && button([icon("forward"), h("span", {}, uiText("Forward"))], () => compose("forward")),
         ["Trash", "Junk"].includes(folder) &&
-          button(folder === "Junk" ? "Not spam" : "Restore", () => move("INBOX", "ย้ายกลับ Inbox แล้ว")),
-        button(icon("mail"), unread, "icon", { "aria-label": "ทำเครื่องหมายว่ายังไม่อ่าน", title: "ยังไม่อ่าน" }),
-        button(icon("trash"), remove, "icon", { "aria-label": "ลบอีเมล", title: folder === "Trash" ? "ลบถาวร" : "ลบ" }),
+          button(folder === "Junk" ? uiText("Not spam") : uiText("Restore"), () => move("INBOX", uiText("Moved to Inbox"))),
+        button(icon("mail"), unread, "icon", { "aria-label": uiText("Mark as unread"), title: uiText("Unread") }),
+        button(icon("trash"), remove, "icon", { "aria-label": uiText("Delete message"), title: folder === "Trash" ? uiText("Delete permanently") : uiText("Delete") }),
       ),
     ),
     h(
@@ -556,16 +568,17 @@ async function reader(ws, mailbox) {
           h("strong", {}, personLabel(message.from)),
           message.from?.name && message.from.address && h("span", { class: "muted" }, ` <${message.from.address}>`),
         ),
-        h("small", {}, "ถึง ", people(message.to) || "(ไม่ระบุ)", message.cc?.length ? [" · สำเนาถึง ", people(message.cc)] : null),
+        h("small", {}, uiText("To "), people(message.to) || uiText("(unspecified)"), message.cc?.length ? [uiText(" · Cc "), people(message.cc)] : null),
       ),
       h("time", { class: "muted", dateTime: message.date }, formatMailDateLong(message.date)),
     ),
-    message.html &&
-      message.text &&
-      h(
+    message.html && (message.text || remoteNotice) && h(
+      "div",
+      { class: "mail-viewbar" },
+      message.text && h(
         "div",
-        { class: "segmented mail-mode", role: "group", "aria-label": "รูปแบบการแสดงผล" },
-        ...[["html", "ต้นฉบับ"], ["text", "ข้อความล้วน"]].map(([mode, label]) =>
+        { class: "segmented mail-mode", role: "group", "aria-label": uiText("Display format") },
+        ...[["html", uiText("Original")], ["text", uiText("Plain text")]].map(([mode, label]) =>
           h(
             "button",
             {
@@ -582,13 +595,15 @@ async function reader(ws, mailbox) {
           ),
         ),
       ),
+      remoteNotice,
+    ),
     deliverySlot,
     body,
     message.attachments?.length > 0 &&
       h(
         "div",
         { class: "mail-attachments" },
-        h("small", {}, `ไฟล์แนบ ${message.attachments.length} ไฟล์`),
+        h("small", {}, uiText("Attachments ({0})", message.attachments.length)),
         h(
           "div",
           { class: "chips" },
@@ -597,7 +612,7 @@ async function reader(ws, mailbox) {
               "a",
               {
                 class: "mail-file",
-                href: messagePath(mailbox, id, folder, `/attachments/${file.index}`),
+                href: messagePath(ws, mailbox, id, folder, `/attachments/${file.index}`),
                 download: file.filename,
               },
               icon("clip"),
@@ -627,12 +642,13 @@ export function createComposer(ws) {
     ctx.dirty(false);
   };
   const discard = async () => {
-    if (dirty && !(await ctx.confirm("ทิ้งอีเมลที่เขียนไว้?", "ข้อความที่ยังไม่ได้ส่งจะหายไป", "ทิ้ง"))) return false;
+    if (dirty && !(await ctx.confirm(uiText("Discard this draft?"), uiText("Your unsent message will be lost."), uiText("Discard")))) return false;
     close();
     return true;
   };
   const open = async (draft = {}) => {
-    const mailboxes = ws.data.mail.mailboxes;
+    if (ws.mailbox()?.sendEnabled === false) return;
+    const mailboxes = ws.data.mail.mailboxes.filter((mailbox) => mailbox.sendEnabled !== false);
     if (!mailboxes.length) return ws.show({ view: "mailboxes" });
     if (node) {
       if (!Object.keys(draft).length) return node.querySelector("textarea").focus();
@@ -642,7 +658,7 @@ export function createComposer(ws) {
       h("label", { class: "compose-line" }, h("span", {}, label), h("input", { name, autocomplete: "off", spellcheck: false, ...props }));
     const from = h(
       "select",
-      { name: "from", "aria-label": "From" },
+      { name: "from", "aria-label": uiText("From") },
       ...mailboxes.map((mailbox) =>
         h("option", { value: mailbox.id, selected: mailbox.id === (draft.from || ws.mailbox()?.id) }, addressOf(mailbox)),
       ),
@@ -650,13 +666,13 @@ export function createComposer(ws) {
     const copies = h(
       "div",
       { hidden: !draft.cc },
-      input("cc", "Cc", { value: draft.cc || "", placeholder: "คั่นหลายที่อยู่ด้วยจุลภาค" }),
-      input("bcc", "Bcc", { placeholder: "ผู้รับที่ซ่อนจากคนอื่น" }),
+      input("cc", uiText("Cc"), { value: draft.cc || "", placeholder: uiText("Separate addresses with commas") }),
+      input("bcc", uiText("Bcc"), { placeholder: uiText("Recipients hidden from other recipients") }),
     );
-    const text = h("textarea", { name: "text", "aria-label": "Message", placeholder: "เขียนข้อความ…", value: draft.text || "" });
+    const text = h("textarea", { name: "text", "aria-label": uiText("Message"), placeholder: uiText("Write a message…"), value: draft.text || "" });
     const status = h("small", { class: "compose-status", role: "status" });
-    const send = h("button", { type: "submit", class: "btn primary" }, icon("send"), "Send");
-    const title = draft.inReplyTo ? "Reply" : draft.subject ? "Forward" : "New message";
+    const send = h("button", { type: "submit", class: "btn primary" }, icon("send"), uiText("Send"));
+    const title = draft.inReplyTo ? uiText("Reply") : draft.subject ? uiText("Forward") : uiText("New message");
     const form = h(
       "form",
       {
@@ -672,10 +688,10 @@ export function createComposer(ws) {
           const values = Object.fromEntries(new FormData(form));
           send.disabled = true;
           send.setAttribute("aria-busy", "true");
-          status.textContent = "กำลังส่ง…";
+          status.textContent = uiText("Sending…");
           status.classList.remove("error");
           try {
-            const result = await ctx.api.post(`/api/mail/mailboxes/${values.from}/send`, {
+            const result = await ctx.api.post(`${ws.mailboxPath(values.from)}/send`, {
               to: values.to,
               cc: values.cc,
               bcc: values.bcc,
@@ -686,8 +702,8 @@ export function createComposer(ws) {
               answered: draft.answered,
             });
             close();
-            ctx.toast(result.status === "simulated" ? "Sandbox: บันทึกใน Sent แล้ว ไม่ได้ส่งออกจริง" : "ส่งอีเมลแล้ว");
-            if (!result.savedToSent) ctx.toast("ส่งแล้ว แต่เก็บสำเนาใน Sent ไม่สำเร็จ", true);
+            ctx.toast(result.status === "simulated" ? uiText("Sandbox: saved in Sent without sending") : uiText("Message sent"));
+            if (!result.savedToSent) ctx.toast(uiText("Message sent, but a copy could not be saved in Sent."), true);
             void ws.tick?.();
           } catch (error) {
             status.textContent = error.message;
@@ -705,26 +721,26 @@ export function createComposer(ws) {
         h(
           "div",
           { class: "actions" },
-          button(icon("minus"), () => form.toggleAttribute("data-minimized"), "icon", { "aria-label": "ย่อหรือขยายหน้าต่างเขียนอีเมล" }),
+          button(icon("minus"), () => form.toggleAttribute("data-minimized"), "icon", { "aria-label": uiText("Minimize or expand composer") }),
           button(icon("expand"), () => {
             form.removeAttribute("data-minimized");
             form.toggleAttribute("data-expanded");
-          }, "icon compose-expand", { "aria-label": "Expand compose window", title: "Expand" }),
-          button(icon("close"), () => discard(), "icon", { "aria-label": "ปิดและทิ้งอีเมล" }),
+          }, "icon compose-expand", { "aria-label": uiText("Expand compose window"), title: uiText("Expand") }),
+          button(icon("close"), () => discard(), "icon", { "aria-label": uiText("Close and discard message") }),
         ),
       ),
       h(
         "div",
         { class: "compose-body" },
-        h("label", { class: "compose-line" }, h("span", {}, "From"), from),
+        h("label", { class: "compose-line" }, h("span", {}, uiText("From")), from),
         h(
           "div",
           { class: "compose-to" },
-          input("to", "To", { value: draft.to || "", required: !draft.cc, placeholder: "name@example.com" }),
-          button("Cc Bcc", (el) => { copies.hidden = false; el.remove(); copies.querySelector("input").focus(); }, "ghost small", { hidden: !!draft.cc }),
+          input("to", uiText("To"), { value: draft.to || "", required: !draft.cc, placeholder: "name@example.com" }),
+          button(uiText("Cc Bcc"), (el) => { copies.hidden = false; el.remove(); copies.querySelector("input").focus(); }, "ghost small", { hidden: !!draft.cc }),
         ),
         copies,
-        input("subject", "Subject", { value: draft.subject || "", maxLength: 500, spellcheck: true }),
+        input("subject", uiText("Subject"), { value: draft.subject || "", maxLength: 500, spellcheck: true }),
         text,
       ),
       h(
@@ -732,7 +748,7 @@ export function createComposer(ws) {
         { class: "compose-foot" },
         send,
         status,
-        button(icon("trash"), () => discard(), "icon", { "aria-label": "ทิ้งอีเมล", title: "ทิ้ง" }),
+        button(icon("trash"), () => discard(), "icon", { "aria-label": uiText("Discard message"), title: uiText("Discard") }),
       ),
     );
     node = form;

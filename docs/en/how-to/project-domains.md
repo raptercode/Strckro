@@ -14,3 +14,5 @@ Cloudflare Proxy can remain enabled. Detection is inferred from public IPv4/IPv6
 Removing a domain also updates the managed route. If removal fails, saved configuration and the active host route can differ; the dialog retains the error and offers a cleanup retry even after the last domain is removed. The application continues running on its existing port.
 
 This flow follows the add/configure/verify sequence in [Vercel's domain guide](https://vercel.com/docs/domains/working-with-domains/add-a-domain), using this host's DNS and certificates. Redirects, automatic www pairing, wildcard certificates, DNS-provider editing and registrar operations are outside this flow.
+
+Publish without open ports: [Cloudflare Tunnel](cloudflare-tunnel.md).

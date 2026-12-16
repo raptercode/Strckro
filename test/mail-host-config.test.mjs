@@ -56,6 +56,7 @@ test('submission carries the rate limits, sign-in and sender checks; port 25 kee
   assert.match(submission, /^  -o smtpd_client_event_limit_exceptions=$/m, 'loopback submission is limited too');
   assert.match(submission, /^  -o smtpd_sasl_auth_enable=yes$/m);
   assert.match(submission, /^  -o smtpd_sender_restrictions=reject_authenticated_sender_login_mismatch$/m);
+  assert.match(submission, /^  -o smtpd_recipient_restrictions=check_sasl_access,hash:\/etc\/postfix\/hostmgr\/submission-policy,permit_sasl_authenticated,reject$/m);
   assert.match(submission, /^  -o smtpd_tls_auth_only=yes$/m);
   // Inbound MX: no anvil limits and no sign-in, so nothing can authenticate around the limits.
   assert.equal(smtp.trim(), 'smtp      inet  n       -       y       -       -       smtpd');

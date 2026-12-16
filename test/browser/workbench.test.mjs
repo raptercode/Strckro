@@ -106,6 +106,7 @@ async function fixture(t, options = {}) {
     }));
   });
   const context = await browser.newContext({
+    locale: "en-US",
     viewport: { width: 1440, height: 1000 },
     colorScheme: "light",
   });
@@ -149,7 +150,7 @@ async function dismiss(page) {
   if (await dialogs.count()) {
     await dialogs
       .last()
-      .getByRole("button", { name: "ปิด", exact: true })
+      .getByRole("button", { name: "Close", exact: true })
       .first()
       .click();
     await dialogs.last().waitFor({ state: "hidden" });
@@ -227,7 +228,7 @@ test("Storage remains clickable when a live project's Deploy pane is taller than
   await page.setViewportSize({ width: 1280, height: 720 });
   await go("/projects/alpha/manage");
   await page.getByRole("tab", { name: "Storage", exact: true }).click({ timeout: 5000 });
-  await page.getByText("ใช้งานอยู่", { exact: true }).waitFor();
+  await page.getByText("Active", { exact: true }).waitFor();
   await page.getByText("uploads", { exact: true }).waitFor();
 });
 
@@ -238,8 +239,8 @@ test("ENV rows retain filtered keys, preserve comments, save empty values, and p
   const editor = page.getByRole("textbox", { name: ".env document" });
   await editor.fill("invalid line");
   await page.getByRole("tab", { name: "Domains", exact: true }).click();
-  const guard = page.getByRole("dialog", { name: "ทิ้งการแก้ไขที่ยังไม่บันทึก?" });
-  await guard.getByRole("button", { name: "ยกเลิก", exact: true }).click();
+  const guard = page.getByRole("dialog", { name: "Discard unsaved changes?" });
+  await guard.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(await editor.inputValue(), "invalid line");
   const original = (
     await (
@@ -247,16 +248,16 @@ test("ENV rows retain filtered keys, preserve comments, save empty values, and p
     ).json()
   ).environment.content;
   await editor.fill(original);
-  await page.getByRole("button", { name: "ทีละ key", exact: true }).click();
-  await page.getByRole("searchbox", { name: "กรอง ENV key" }).fill("KEY_69");
+  await page.getByRole("button", { name: "Individual keys", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Filter environment keys" }).fill("KEY_69");
   const visible = page.locator(".env-row:visible");
   assert.equal(await visible.count(), 1);
   await visible
     .getByRole("textbox", { name: "ENV value", exact: true })
     .fill("");
-  await page.getByRole("button", { name: "บันทึก ENV", exact: true }).click();
+  await page.getByRole("button", { name: "Save environment", exact: true }).click();
   await page
-    .getByText("บันทึกแล้ว · ใช้เมื่อ deploy ครั้งถัดไป", { exact: true })
+    .getByText("Saved · applies on the next deployment", { exact: true })
     .waitFor();
   const saved = (
     await (
@@ -270,13 +271,13 @@ test("ENV rows retain filtered keys, preserve comments, save empty values, and p
   await page
     .getByRole("textbox", { name: "Domain", exact: true })
     .fill("app.example.test");
-  await page.getByRole("button", { name: "เพิ่มโดเมน", exact: true }).click();
+  await page.getByRole("button", { name: "Add domain", exact: true }).click();
   await page
     .getByRole("heading", { name: "app.example.test", exact: true })
     .waitFor();
   // Statuses are read without being asked: DNS records and the count appear by themselves.
   await page.getByRole("cell", { name: "192.0.2.1", exact: true }).waitFor();
-  assert.equal(await page.getByText("1/10 โดเมน").count(), 1);
+  assert.equal(await page.getByText("1/10 domains").count(), 1);
   assert.equal(
     await page.getByRole("button", { name: "Refresh", exact: true }).isEnabled(),
     true,
@@ -289,8 +290,8 @@ test("ENV rows retain filtered keys, preserve comments, save empty values, and p
   await page
     .getByRole("textbox", { name: "Domain", exact: true })
     .fill("app.example.test");
-  await page.getByRole("button", { name: "เพิ่มโดเมน", exact: true }).click();
-  await page.getByText("โดเมนนี้อยู่ในโปรเจคแล้ว", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Add domain", exact: true }).click();
+  await page.getByText("This domain is already in the project", { exact: false }).waitFor();
   assert.equal(
     (
       await (await context.request.get(base + "/api/projects")).json()
@@ -336,7 +337,7 @@ test("typing a repository URL detects the runtime and framework, with logos in t
   assert.ok((await page.locator(".picker-list img").count()) > 5);
   assert.match(
     await page.getByRole("option", { name: "Next.js", exact: true }).innerText(),
-    /ตรวจพบ/,
+    /Detected/i,
   );
   await page.keyboard.press("Escape");
   // A framework that does not belong to the runtime disappears with it.
@@ -360,8 +361,8 @@ test("create flow preserves runtime settings, guards dirty navigation, and saves
   );
   await page.locator('.rail a[href="/activity"]').click();
   await page
-    .getByRole("dialog", { name: "มีการแก้ไขที่ยังไม่บันทึก" })
-    .getByRole("button", { name: "ยกเลิก", exact: true })
+    .getByRole("dialog", { name: "You have unsaved changes" })
+    .getByRole("button", { name: "Cancel", exact: true })
     .click();
   assert.ok(page.url().endsWith("/projects/new"));
   await page
@@ -397,7 +398,7 @@ test("create flow preserves runtime settings, guards dirty navigation, and saves
     .getByRole("heading", { name: "Review your application", exact: true })
     .waitFor();
   await page
-    .getByRole("button", { name: "บันทึกและ sync source", exact: true })
+    .getByRole("button", { name: "Save and sync source", exact: true })
     .click();
   await page.locator("[data-project=new-storefront]").waitFor();
   const project = (
@@ -417,7 +418,7 @@ test("tokens are shown once, device approval works, and a read-only member sees 
     .getByRole("button", { name: "Create CLI token", exact: true })
     .click();
   const reveal = page.getByRole("dialog", {
-    name: "CLI token — แสดงครั้งเดียว",
+    name: "CLI token — shown once",
   });
   const token = await reveal.getByRole("textbox").inputValue();
   assert.ok(token.startsWith("dp_"));
@@ -428,7 +429,7 @@ test("tokens are shown once, device approval works, and a read-only member sees 
     ),
     false,
   );
-  await reveal.getByRole("button", { name: "ซ่อนและปิด", exact: true }).click();
+  await reveal.getByRole("button", { name: "Hide and close", exact: true }).click();
   await reveal.waitFor({ state: "detached" });
   assert.equal(
     await page
@@ -444,9 +445,9 @@ test("tokens are shown once, device approval works, and a read-only member sees 
   });
   const request = await device.json();
   await go("/settings/account?cli_code=" + request.userCode);
-  await page.getByRole("button", { name: "อนุมัติ CLI", exact: true }).click();
+  await page.getByRole("button", { name: "Approve CLI", exact: true }).click();
   await page
-    .getByText("อนุมัติแล้ว กลับไปที่ terminal ได้เลย", { exact: true })
+    .getByText("Approved. Return to your terminal.", { exact: true })
     .waitFor();
   const owner = app.store.snapshot();
   const org = owner.organizations[0];
@@ -466,27 +467,27 @@ test("tokens are shown once, device approval works, and a read-only member sees 
   const mp = await member.newPage();
   await mp.goto(base + "/invite?token=" + invitation.token);
   await mp
-    .getByLabel("รหัสผ่านใหม่", { exact: false })
+    .getByLabel("New password", { exact: false })
     .fill("Strong-Fixture-2026!");
   await mp
-    .getByLabel("ยืนยันรหัสผ่าน", { exact: true })
+    .getByLabel("Confirm password", { exact: true })
     .fill("Strong-Fixture-2026!");
   await mp
-    .getByRole("button", { name: "เปิดใช้งานบัญชี", exact: true })
+    .getByRole("button", { name: "Activate account", exact: true })
     .click();
   await mp
     .getByText(
-      "เปิดใช้งานบัญชีแล้ว เข้าสู่ระบบด้วยอีเมลและรหัสผ่านใหม่ได้เลย",
+      "Account activated. Sign in with your email and new password.",
       { exact: true },
     )
     .waitFor();
   await mp.goto(base + "/projects");
   await mp
-    .getByRole("textbox", { name: "อีเมล", exact: true })
+    .getByRole("textbox", { name: "Email", exact: true })
     .fill("viewer@local.test");
-  await mp.getByLabel("รหัสผ่าน", { exact: true }).fill("Strong-Fixture-2026!");
+  await mp.getByLabel("Password", { exact: true }).fill("Strong-Fixture-2026!");
   await mp
-    .getByRole("button", { name: "เข้าสู่ workspace →", exact: true })
+    .getByRole("button", { name: "Sign in to workspace →", exact: true })
     .click();
   await mp.locator("[data-project=alpha]").waitFor();
   assert.equal(
@@ -564,7 +565,7 @@ test("all deep links stay within desktop and mobile widths and support theme swi
       );
     }
   }
-  await page.getByRole("button", { name: "สลับธีม", exact: true }).click();
+  await page.getByRole("button", { name: "Toggle theme", exact: true }).click();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
 });
 
@@ -582,15 +583,15 @@ test("first-run bootstrap creates an owner through the new authentication interf
   await page
     .getByRole("heading", { name: "Create your workspace.", exact: true })
     .waitFor();
-  await page.getByLabel("อีเมล", { exact: true }).fill("new-owner@local.test");
+  await page.getByLabel("Email", { exact: true }).fill("new-owner@local.test");
   await page
-    .getByLabel("รหัสผ่านใหม่", { exact: false })
+    .getByLabel("New password", { exact: false })
     .fill("Strckro-Owner-2026!");
   await page
-    .getByLabel("ยืนยันรหัสผ่าน", { exact: true })
+    .getByLabel("Confirm password", { exact: true })
     .fill("Strckro-Owner-2026!");
   await page
-    .getByRole("button", { name: "สร้างบัญชีเจ้าของระบบ", exact: true })
+    .getByRole("button", { name: "Create owner account", exact: true })
     .click();
   await page.locator("[data-screen=overview][data-ready=true]").waitFor();
   assert.equal(
@@ -613,7 +614,7 @@ test("create-release action confirms once, updates the live inventory, and keeps
       r.request().method() === "POST",
   );
   await page
-    .getByRole("dialog", { name: "สร้าง release ใหม่?" })
+    .getByRole("dialog", { name: "Create a release?" })
     .getByRole("button", { name: "Create release", exact: true })
     .click();
   assert.ok((await response).status() < 400);
@@ -638,13 +639,13 @@ test("create-release action confirms once, updates the live inventory, and keeps
   if (!page.url().includes("/projects/alpha/manage")) await go("/projects/alpha/manage");
   await page.getByRole("tab", { name: "Notifications", exact: true }).click();
   await page
-    .getByRole("textbox", { name: "ชื่อ hook", exact: true })
+    .getByRole("textbox", { name: "Hook name", exact: true })
     .fill("Fixture notifications");
   await page
     .getByRole("textbox", { name: "Webhook URL", exact: true })
     .fill("https://example.test/notifications");
   await page
-    .getByRole("button", { name: "เพิ่ม notification hook", exact: true })
+    .getByRole("button", { name: "Add notification hook", exact: true })
     .click();
   await page.getByRole("heading", { name: "Alpha", exact: true }).waitFor();
   const hooks = (
@@ -746,7 +747,7 @@ test("Git credential editor and team invitations use the new dialogs without los
     .getByLabel("Personal access token", { exact: true })
     .fill("fixture-personal-access-token");
   await credential
-    .getByRole("checkbox", { name: "ใช้เป็น default ขององค์กร", exact: true })
+    .getByRole("checkbox", { name: "Use as the organization default", exact: true })
     .check();
   await credential
     .getByRole("button", { name: "Save credential", exact: true })
@@ -772,7 +773,7 @@ test("Git credential editor and team invitations use the new dialogs without los
     .getByRole("textbox", { name: "Email", exact: true })
     .fill("new-person@local.test");
   await invite
-    .getByRole("checkbox", { name: "เข้าถึงองค์กรนี้", exact: true })
+    .getByRole("checkbox", { name: "Access this organization", exact: true })
     .first()
     .check();
   await invite
@@ -783,13 +784,59 @@ test("Git credential editor and team invitations use the new dialogs without los
     .getByRole("button", { name: "Create invitation link", exact: true })
     .click();
   await page
-    .getByRole("dialog", { name: "Invitation link — คัดลอกตอนนี้" })
+    .getByRole("dialog", { name: "Invitation link — copy it now" })
     .waitFor();
   const invitations = (
     await (await context.request.get(base + "/api/members")).json()
   ).invitations;
   assert.equal(invitations[0].email, "new-person@local.test");
   assert.ok(invitations[0].memberships.length > 0);
+});
+
+test("Master can generate and reset mailbox passwords and set mailbox-only read access", async (t) => {
+  const { app, base, context, page, go } = await fixture(t);
+  page.setDefaultTimeout(8000);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await app.store.update((state) => {
+    state.mail.hostname = "mail.example.test";
+    state.mail.configure = { status: "configured" };
+    state.mail.domains = [{ domain: "example.test" }];
+  });
+  await go("/mail?view=mailboxes");
+  await page.getByLabel("Address", { exact: true }).fill("raptor");
+  await page.getByRole("button", { name: "Generate & copy" }).click();
+  const password = await page.locator('input[name="password"]').inputValue();
+  assert.equal(password.length, 20);
+  await page.getByRole("button", { name: "Create mailbox" }).click();
+  await page.getByRole("button", { name: "Mailbox policy" }).click();
+  await page.getByLabel("Permissions").selectOption("read");
+  await page.getByRole("button", { name: "Save policy" }).click();
+  await page.getByText("Read only", { exact: false }).first().waitFor();
+
+  const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  guest.setDefaultTimeout(8000);
+  t.after(() => guest.close());
+  await guest.goto(base + "/webmail");
+  await guest.getByLabel("Mailbox email").fill("raptor@example.test");
+  await guest.getByLabel("Password").fill(password);
+  await guest.getByRole("button", { name: "Sign in to mailbox" }).click();
+  await guest.locator('[data-screen="webmail"][data-ready="true"]').waitFor();
+  await guest.getByText("Read only", { exact: true }).waitFor();
+  assert.equal(await guest.getByRole("button", { name: "Compose" }).count(), 0);
+  assert.equal(await guest.getByRole("link", { name: "Control panel" }).isVisible(), false);
+
+  await page.getByRole("button", { name: "Reset password" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Generate & copy" }).click();
+  const replacement = await dialog.getByLabel("New password").inputValue();
+  assert.notEqual(replacement, password);
+  await dialog.getByRole("button", { name: "Reset password" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await guest.reload();
+  await guest.getByLabel("Mailbox email").fill("raptor@example.test");
+  await guest.getByLabel("Password").fill(replacement);
+  await guest.getByRole("button", { name: "Sign in to mailbox" }).click();
+  await guest.locator('[data-screen="webmail"][data-ready="true"]').waitFor();
 });
 
 test("Webmail opens separately, sends and reads mail, and preserves mailbox bookmarks", async (t) => {
@@ -879,6 +926,11 @@ test("Mail identity and delivery configuration save independently as checklist r
   assert.equal(mail.outboundMode, "relay-587");
   assert.equal(mail.relay.hasPassword, true);
   assert.equal(JSON.stringify(mail).includes("fixture-relay-password"), false);
+  assert.equal(mail.betaEnabled, false);
+  await page.locator('[data-row="activate"] .setup-toggle').click();
+  await page.getByRole("button", { name: "Enable Mail Beta", exact: true }).click();
+  await page.getByRole("button", { name: "Activate mail service", exact: true }).waitFor();
+  assert.equal((await (await context.request.get(base + "/api/mail")).json()).mail.betaEnabled, true);
 });
 
 test("Mail test shows a failed SMTP submission in place of a previous success", async (t) => {
@@ -921,8 +973,8 @@ test("Mail test shows a failed SMTP submission in place of a previous success", 
   await recipient.fill("new@example.net");
   await page.getByRole("button", { name: "Send test email", exact: true }).click();
   await page
-    .getByRole("dialog", { name: "ส่งอีเมลทดสอบ?" })
-    .getByRole("button", { name: "ส่งอีเมลทดสอบ", exact: true })
+    .getByRole("dialog", { name: "Send test message?" })
+    .getByRole("button", { name: "Send test message", exact: true })
     .click();
 
   const error = page.locator("form [role=alert]");
@@ -931,4 +983,24 @@ test("Mail test shows a failed SMTP submission in place of a previous success", 
   await page.getByText("sender@example.test → new@example.net", { exact: true }).waitFor();
   await page.getByText("250 Previously queued", { exact: false }).waitFor({ state: "detached" });
   assert.equal(await recipient.inputValue(), "new@example.net");
+});
+
+test("the dashboard follows the browser language and remembers an explicit language choice", async (t) => {
+  const { page, go, context, base } = await fixture(t);
+  const thai = await browser.newContext({ locale: "th-TH", storageState: await context.storageState() });
+  t.after(() => thai.close());
+  const thaiPage = await thai.newPage();
+  await thaiPage.goto(base + "/");
+  await thaiPage.getByRole("heading", { name: "ภาพรวมระบบ" }).waitFor();
+  assert.equal(await thaiPage.locator("html").getAttribute("lang"), "th");
+  await go("/");
+  await page.getByRole("heading", { name: "System at a glance" }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  await page.getByRole("button", { name: "เปลี่ยนเป็นภาษาไทย" }).click();
+  await page.getByRole("heading", { name: "ภาพรวมระบบ" }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "ภาพรวมระบบ" }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "th");
+  await page.getByRole("button", { name: "Switch to English" }).click();
+  await page.getByRole("heading", { name: "System at a glance" }).waitFor();
 });

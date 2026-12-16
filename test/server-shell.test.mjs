@@ -15,6 +15,7 @@ test('dashboard URLs reload their matching application shell', async (t) => {
     '/webmail': 'webmail',
     '/credentials': 'credentials',
     '/databases': 'databases',
+    '/tunnel': 'tunnel',
     '/activity': 'activity',
     '/members': 'members',
     '/invite': 'invite',

@@ -1,3 +1,4 @@
+import { language, uiText } from "../core/i18n.js";
 import {
   h,
   svg,
@@ -48,7 +49,7 @@ const releaseTone = (r) =>
       : "busy";
 const releaseBadge = (r) =>
   badge(
-    r.current ? "Live" : r.status,
+    r.current ? uiText("Live") : r.status,
     r.status === "failed"
       ? "danger"
       : r.status === "succeeded" || r.current
@@ -80,19 +81,19 @@ export async function mount(ctx) {
   return overview(ctx);
 }
 const statusOptions = [
-  ["", "All"],
-  ["ready", "Live"],
-  ["building", "In progress"],
-  ["down", "Needs attention"],
-  ["off", "Off"],
-  ["pause", "Ready to release"],
+  ["", uiText("All")],
+  ["ready", uiText("Live")],
+  ["building", uiText("In progress")],
+  ["down", uiText("Needs attention")],
+  ["off", uiText("Off")],
+  ["pause", uiText("Ready to release")],
 ];
 async function applications(ctx) {
   const root = ctx.root;
   root.replaceChildren(
     heading(
-      "Applications",
-      "แอปทั้งหมดของคุณ พร้อม source, สถานะ และการดำเนินการ",
+      uiText("Applications"),
+      uiText("Your applications, source repositories, status and actions."),
     ),
   );
   const data = await ctx.api.get("/api/projects");
@@ -101,14 +102,14 @@ async function applications(ctx) {
   let statusFilter = ctx.route.url.searchParams.get("status") || "";
   const search = h("input", {
     type: "search",
-    placeholder: "ค้นหาแอป repository หรือองค์กร…",
-    "aria-label": "ค้นหาแอป",
+    placeholder: uiText("Search apps, repositories or organizations…"),
+    "aria-label": uiText("Search apps"),
     value: ctx.route.url.searchParams.get("search") || "",
   });
   const segmented = h("div", {
     class: "segmented",
     role: "group",
-    "aria-label": "สถานะแอป",
+    "aria-label": uiText("Application status"),
   });
   const orgs = [
     ...new Map(
@@ -116,15 +117,15 @@ async function applications(ctx) {
         p.organizationId || p.organization,
         {
           id: p.organizationId || p.organization,
-          name: p.organization || "Default",
+          name: p.organization || uiText("Default"),
         },
       ]),
     ).values(),
   ];
   const org = h(
     "select",
-    { "aria-label": "องค์กร", hidden: orgs.length < 2 },
-    h("option", { value: "" }, "ทุกองค์กร"),
+    { "aria-label": uiText("Organization"), hidden: orgs.length < 2 },
+    h("option", { value: "" }, uiText("All organizations")),
     ...orgs.map((o) => h("option", { value: o.id }, o.name)),
   );
   const count = h("span", { class: "collection-count" });
@@ -164,30 +165,30 @@ async function applications(ctx) {
     );
   const render = () => {
     drawSegments();
-    const query = search.value.trim().toLocaleLowerCase("th");
+    const query = search.value.trim().toLocaleLowerCase(language);
     const items = projects.filter(
       (p) =>
         (!org.value || (p.organizationId || p.organization) === org.value) &&
         (!statusFilter || projectStatus(p).id === statusFilter) &&
         [p.name, p.slug, p.organization, p.repository]
           .join(" ")
-          .toLocaleLowerCase("th")
+          .toLocaleLowerCase(language)
           .includes(query),
     );
     count.textContent = `${items.length} / ${projects.length} applications`;
     if (!items.length) {
       collection.replaceChildren(
         empty(
-          "ไม่พบแอปที่ตรงกับรายการ",
-          "ลองเปลี่ยนตัวกรอง หรือเชื่อม repository เพื่อเริ่มต้น",
+          uiText("No matching applications"),
+          uiText("Change the filters or connect a repository to get started."),
           ctx.can("project.create") &&
-            link("New application", "/projects/new", "btn primary"),
+            link(uiText("New application"), "/projects/new", "btn primary"),
         ),
       );
       return;
     }
     const grid = table(
-      ["Application", "Pipeline", "Status", "Active release", ""],
+      [uiText("Application"), uiText("Pipeline"), uiText("Status"), uiText("Active release"), ""],
       items.map((p) => {
         const active = p.deployment?.releases?.find(
           (r) => r.id === p.deployment.activeReleaseId,
@@ -201,7 +202,7 @@ async function applications(ctx) {
               "div",
               {},
               link(p.name, projectUrl(p.slug), "text-button app-name", newTab),
-              h("small", {}, p.organization || "Default", " · ", runtimeName(p)),
+              h("small", {}, p.organization || uiText("Default"), " · ", runtimeName(p)),
             ),
           ),
           h(
@@ -221,7 +222,7 @@ async function applications(ctx) {
             "div",
             {},
             statusBadge(p),
-            h("small", {}, p.domains?.hosts?.[0] || "ไม่มีโดเมน"),
+            h("small", {}, p.domains?.hosts?.[0] || uiText("No domain")),
           ),
           h(
             "div",
@@ -231,12 +232,12 @@ async function applications(ctx) {
               syncStatus: p.sync?.status,
               syncRevision: p.sync?.revision,
               deployedRevision: active?.revision,
-            }) && h("small", {}, badge("New commit", "pending")),
+            }) && h("small", {}, badge(uiText("New commit"), "pending")),
           ),
           chevron(),
         ];
       }),
-      "Applications",
+      uiText("Applications"),
     );
     grid.classList.add("mobile-cards");
     grid.querySelectorAll("tbody tr").forEach((row, i) => {
@@ -290,9 +291,9 @@ async function deployments(ctx) {
   const root = ctx.root;
   root.replaceChildren(
     heading(
-      "Deployments",
-      "จาก source ถึง serving — ทุก release ในพื้นที่เดียว",
-      link("เลือกแอปเพื่อ deploy", "/projects", "btn"),
+      uiText("Deployments"),
+      uiText("Track releases from source to serving."),
+      link(uiText("Choose an application to deploy"), "/projects", "btn"),
     ),
   );
   let data = await ctx.api.get("/api/deployments");
@@ -300,19 +301,19 @@ async function deployments(ctx) {
   const stats = h("div", { class: "stat-strip" });
   const status = h(
     "select",
-    { "aria-label": "สถานะ deployment" },
+    { "aria-label": uiText("Deployment status") },
     ...["", "running", "succeeded", "failed"].map((v, i) =>
       h(
         "option",
         { value: v },
-        ["ทุกสถานะ", "In progress", "Succeeded", "Failed"][i],
+        [uiText("All statuses"), uiText("In progress"), uiText("Succeeded"), uiText("Failed")][i],
       ),
     ),
   );
   const project = h(
     "select",
-    { "aria-label": "โปรเจค" },
-    h("option", { value: "" }, "ทุกโปรเจค"),
+    { "aria-label": uiText("Project") },
+    h("option", { value: "" }, uiText("All projects")),
     ...(data.projects || []).map((p) =>
       h("option", { value: p.slug }, p.name || p.slug),
     ),
@@ -323,10 +324,10 @@ async function deployments(ctx) {
   const render = () => {
     stats.replaceChildren(
       ...[
-        ["total", "All releases", "ink"],
-        ["active", "In progress", "busy"],
-        ["succeeded", "Succeeded", "ok"],
-        ["failed", "Failed", "bad"],
+        ["total", uiText("All releases"), "ink"],
+        ["active", uiText("In progress"), "busy"],
+        ["succeeded", uiText("Succeeded"), "ok"],
+        ["failed", uiText("Failed"), "bad"],
       ].map(([key, title, tone]) =>
         h(
           "div",
@@ -336,7 +337,7 @@ async function deployments(ctx) {
           h(
             "small",
             {},
-            key === "active" ? "คิวที่กำลังทำงาน" : "รายการที่คุณเข้าถึงได้",
+            key === "active" ? uiText("Active queue") : uiText("Items you can access"),
           ),
         ),
       ),
@@ -349,19 +350,19 @@ async function deployments(ctx) {
             ? ["queued", "running", "building", "deploying"].includes(r.status)
             : r.status === status.value)),
     );
-    count.textContent = `${rows.length} releases · อัปเดต ${when(data.updatedAt)}`;
+    count.textContent = uiText("{0} releases · updated {1}", rows.length, when(data.updatedAt));
     if (!rows.length) {
       list.replaceChildren(
         empty(
-          "ยังไม่มี release ในรายการนี้",
-          "เชื่อม repository แล้วเริ่ม deploy หรือเปลี่ยนตัวกรอง",
-          link("Applications", "/projects", "btn primary"),
+          uiText("No releases match this view"),
+          uiText("Connect a repository and deploy, or change the filters."),
+          link(uiText("Applications"), "/projects", "btn primary"),
         ),
       );
       return;
     }
     const grid = table(
-      ["Application", "Commit / branch", "Status", "Created", ""],
+      [uiText("Application"), uiText("Commit / branch"), uiText("Status"), uiText("Created"), ""],
       rows.map((r) => [
         h(
           "div",
@@ -383,7 +384,7 @@ async function deployments(ctx) {
         h("small", {}, when(r.createdAt)),
         chevron(),
       ]),
-      "Deployment activity",
+      uiText("Deployment activity"),
     );
     grid.classList.add("mobile-cards");
     grid.querySelectorAll("tbody tr").forEach((r, i) => {
@@ -423,14 +424,14 @@ async function deployments(ctx) {
 async function activity(ctx) {
   const root = ctx.root;
   root.replaceChildren(
-    heading("Activity", "บันทึกการดำเนินการ ระบุผู้ใช้ โปรเจค และผลลัพธ์"),
+    heading(uiText("Activity"), uiText("Actions, users, projects and outcomes.")),
   );
   const data = await ctx.api.get("/api/audit");
   if (!ctx.active()) return;
   const search = h("input", {
     type: "search",
-    placeholder: "ค้นหาเหตุการณ์ ผู้ใช้ หรือโปรเจค…",
-    "aria-label": "ค้นหา Activity",
+    placeholder: uiText("Search events, users or projects…"),
+    "aria-label": uiText("Search activity"),
   });
   const count = h("span", { class: "collection-count" });
   const list = h("div", { class: "panel" });
@@ -446,13 +447,13 @@ async function activity(ctx) {
     list.replaceChildren(
       rows.length
         ? table(
-            ["Event", "Details", "Actor", "Time"],
+            [uiText("Event"), uiText("Details"), uiText("Actor"), uiText("Time")],
             rows.map((e) => [
               h(
                 "div",
                 {},
                 h("strong", {}, e.action),
-                h("small", {}, e.target || "System"),
+                h("small", {}, e.target || uiText("System")),
               ),
               h(
                 "div",
@@ -470,9 +471,9 @@ async function activity(ctx) {
               h("code", {}, e.actor || "system"),
               h("small", {}, when(e.at)),
             ]),
-            "Audit activity",
+            uiText("Audit activity"),
           )
-        : empty("ไม่พบเหตุการณ์", "ลองใช้คำค้นหาอื่น"),
+        : empty(uiText("No events found"), uiText("Try a different search")),
     );
   };
   search.oninput = render;
@@ -491,8 +492,8 @@ async function overview(ctx) {
   const root = ctx.root;
   root.replaceChildren(
     heading(
-      "System at a glance",
-      "พื้นที่ทำงานสำหรับแอปและโครงสร้างพื้นฐานที่คุณควบคุมเอง",
+      uiText("System at a glance"),
+      uiText("Your self-hosted applications and infrastructure."),
     ),
   );
   const [projectData, doctor, feed] = await Promise.all([
@@ -509,16 +510,16 @@ async function overview(ctx) {
       "div",
       { class: "stat-strip" },
       ...[
-        ["Applications", projects.length, "/projects", "ink"],
-        ["Live", counts.ready, "/projects?status=ready", "ok"],
-        ["Needs attention", counts.down, "/projects?status=down", "bad"],
-        ["In progress", counts.building, "/projects?status=building", "busy"],
+        [uiText("Applications"), projects.length, "/projects", "ink"],
+        [uiText("Live"), counts.ready, "/projects?status=ready", "ok"],
+        [uiText("Needs attention"), counts.down, "/projects?status=down", "bad"],
+        [uiText("In progress"), counts.building, "/projects?status=building", "busy"],
       ].map(([title, n, url, tone]) =>
         link(
           [
             h("span", {}, title),
             h("strong", {}, n),
-            h("small", {}, "ดูรายการ ", icon("arrow")),
+            h("small", {}, uiText("View list "), icon("arrow")),
           ],
           url,
           "stat",
@@ -528,12 +529,12 @@ async function overview(ctx) {
     ),
   );
   const appPanel = panel(
-    "Applications",
-    "ดูสถานะที่สำคัญ แล้วเปิด workspace ของแอปเพื่อดำเนินการ",
+    uiText("Applications"),
+    uiText("Check application status and open an app workspace to take action."),
   );
   if (projects.length) {
     const grid = table(
-      ["Application", "Pipeline", "Status", ""],
+      [uiText("Application"), uiText("Pipeline"), uiText("Status"), ""],
       projects.slice(0, 7).map((p) => [
         h(
           "div",
@@ -560,9 +561,9 @@ async function overview(ctx) {
   } else
     appPanel.append(
       empty(
-        "เริ่มต้นด้วยแอปแรก",
-        "เชื่อม repository แล้วสร้าง release",
-        link("New application", "/projects/new", "btn primary"),
+        uiText("Start with your first application"),
+        uiText("Connect a repository and create a release."),
+        link(uiText("New application"), "/projects/new", "btn primary"),
       ),
     );
   const host = doctor.host || {};
@@ -570,13 +571,13 @@ async function overview(ctx) {
   const meters = [
     ["CPU", `${cpu.toFixed(1)}%`, "", cpu],
     [
-      "Memory",
+      uiText("Memory"),
       bytes(host.memoryUsedBytes),
       host.memoryBytes ? `/ ${bytes(host.memoryBytes)}` : "",
       host.memoryBytes ? (100 * host.memoryUsedBytes) / host.memoryBytes : 0,
     ],
     [
-      "Disk",
+      uiText("Disk"),
       bytes(host.diskUsedBytes),
       host.diskTotalBytes ? `/ ${bytes(host.diskTotalBytes)}` : "",
       host.diskTotalBytes ? (100 * host.diskUsedBytes) / host.diskTotalBytes : 0,
@@ -589,13 +590,13 @@ async function overview(ctx) {
     h(
       "header",
       { class: "panel-head" },
-      h("div", {}, h("h2", {}, "Host health"), h("p", {}, "เครื่องที่คุณควบคุมอยู่")),
-      badge(hosted ? "Host" : "Sandbox", hosted ? "success" : "neutral"),
+      h("div", {}, h("h2", {}, uiText("Host health")), h("p", {}, uiText("The machine running your workspace."))),
+      badge(hosted ? uiText("Host") : uiText("Sandbox"), hosted ? "success" : "neutral"),
     ),
     h(
       "div",
       { class: "host-title" },
-      h("strong", {}, host.hostname || "Host"),
+      h("strong", {}, host.hostname || uiText("Host")),
       h(
         "small",
         {},
@@ -622,17 +623,17 @@ async function overview(ctx) {
     h(
       "div",
       { class: "host-foot" },
-      h("small", {}, "ค่าจากเครื่องโดยตรง"),
-      link("จัดการ host →", "/setup", "btn ghost small"),
+      h("small", {}, uiText("Live host readings")),
+      link(uiText("Manage host →"), "/setup", "btn ghost small"),
     ),
   );
   const releases = panel(
-    "Recent releases",
-    "ประวัติล่าสุดจากแอปที่คุณเข้าถึงได้",
+    uiText("Recent releases"),
+    uiText("Latest releases from applications you can access."),
   );
   releases
     .querySelector("header")
-    .append(link("ดูทั้งหมด →", "/deployments", "btn ghost small"));
+    .append(link(uiText("View all →"), "/deployments", "btn ghost small"));
   releases.append(
     (feed.deployments || []).length
       ? h(
@@ -669,11 +670,11 @@ async function overview(ctx) {
           ),
         )
       : empty(
-          "Your first release starts here.",
-          "ประวัติจะปรากฏเมื่อคุณเริ่ม deploy",
+          uiText("Your first release starts here."),
+          uiText("History appears when you deploy."),
         ),
   );
-  const history = panel("Resource history", "CPU และ memory ตามช่วงเวลา");
+  const history = panel(uiText("Resource history"), uiText("CPU and memory over time"));
   const chart = h("div", { class: "panel-body chart" });
   const controls = h("div", { class: "actions" });
   history.querySelector("header").append(controls);
@@ -691,23 +692,23 @@ async function overview(ctx) {
           { class: "stack" },
           resources,
           panel(
-            "Workspace readiness",
-            "เตรียมระบบก่อนปล่อย release",
+            uiText("Workspace readiness"),
+            uiText("Prepare your host for a release"),
             h(
               "div",
               { class: "compact-list" },
               ...[
                 [
-                  "Git identity",
-                  doctor.git?.identity ? "Configured" : "ดูการตั้งค่า",
+                  uiText("Git identity"),
+                  doctor.git?.identity ? uiText("Configured") : uiText("View setup"),
                   "/setup",
                 ],
                 [
-                  "Host tools",
-                  `${(doctor.tools || []).filter((t) => t.status === "Installed").length} installed`,
+                  uiText("Host tools"),
+                  uiText("{0} installed", (doctor.tools || []).filter((t) => t.status === "Installed").length),
                   "/setup",
                 ],
-                ["CLI & AI", "Connect your tools", "/settings/account"],
+                ["CLI & AI", uiText("Connect your tools"), "/settings/account"],
               ].map(([name, detail, url]) =>
                 link(
                   [
@@ -740,7 +741,7 @@ async function overview(ctx) {
     }
   };
   for (const days of [1, 7, 30]) {
-    const b = button(days + "d", () => loadHistory(days), "small");
+    const b = button(uiText("{0}d", days), () => loadHistory(days), "small");
     b.dataset.range = days;
     controls.append(b);
   }
@@ -749,8 +750,8 @@ async function overview(ctx) {
 function resourceChart(samples) {
   if (samples.length < 2)
     return empty(
-      "กำลังสะสมข้อมูลทรัพยากร",
-      "กราฟจะแสดงเมื่อมีข้อมูลตั้งแต่สองช่วงเวลา ค่าปัจจุบันดูได้ที่ Host health",
+      uiText("Collecting resource samples"),
+      uiText("The chart appears after two samples. See current values under Host health."),
     );
   const left = 36,
     right = 996,
@@ -762,7 +763,7 @@ function resourceChart(samples) {
   const chart = svg("svg", {
     viewBox: "0 0 1000 200",
     role: "img",
-    "aria-label": "CPU และ memory history",
+    "aria-label": uiText("CPU and memory history"),
     preserveAspectRatio: "none",
   });
   for (const tick of [0, 25, 50, 75, 100]) {
@@ -816,8 +817,8 @@ function resourceChart(samples) {
       "div",
       { class: "chart-legend" },
       h("span", {}, dot("var(--ok)"), "CPU"),
-      h("span", {}, dot("var(--busy)"), "Memory"),
-      h("span", {}, "เก็บตามข้อมูลจาก host"),
+      h("span", {}, dot("var(--busy)"), uiText("Memory")),
+      h("span", {}, uiText("Sampled from the host")),
     ),
   );
 }

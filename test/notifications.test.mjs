@@ -153,7 +153,7 @@ test('how long a deployment took reads naturally', () => {
 });
 
 test('the server sends the portal address from its configuration with every delivery', async () => {
-  const source = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../src/routes/projects.mjs', import.meta.url), 'utf8');
   assert.match(source, /options\.portalOrigin \?\? originOf\(process\.env\.HOSTMGR_PORTAL_DOMAIN\)/);
   assert.match(source, /notificationPayload\(hook\.provider, \{ event, project, job, detail, origin: portalOrigin \}\)/);
 });

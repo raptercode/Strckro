@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { canAccess, resolveProjectOrganization } from './access.mjs';
+import { canAccess, databaseAccess, resolveProjectOrganization } from './access.mjs';
 import { AccessError } from './access-api.mjs';
 import { validateProjectSync } from './core.mjs';
 import { assertCredentialUse, authorizeCredentialRequest } from './credentials.mjs';
@@ -91,6 +91,19 @@ export function authorizeRequest({ state, user, path, method, body = {} }) {
     if (!has(organization.id, 'project.create') && !has(organization.id, 'project.configure')) denied();
     assertCredentialUse(state, current, body.credentialId, organization.id);
     return { organization, organizationId: organization.id };
+  }
+  // A member sees and queries only connections of an organization that
+  // grants database access. Read versus write is decided from the statement
+  // in the handler; saving, moving and deleting connections stay with Masters.
+  if (method === 'GET' && path === '/databases') {
+    if (!state.organizations?.some((item) => has(item.id, 'database.read') || has(item.id, 'database.write'))) denied();
+    return {};
+  }
+  const databaseRoute = path.match(/^\/databases\/([^/]+)\/(query|classify)$/);
+  if (method === 'POST' && databaseRoute) {
+    const connection = state.databaseConnections?.find((item) => item.id === databaseRoute[1]);
+    if (!databaseAccess(state, current, connection).read) hidden();
+    return { organizationId: connection.organizationId };
   }
   const jobMatch = path.match(/^\/jobs\/([^/]+)$/);
   if (method === 'GET' && jobMatch) {

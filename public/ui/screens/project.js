@@ -1,3 +1,4 @@
+import { uiText } from "../core/i18n.js";
 import {
   h,
   link,
@@ -80,13 +81,13 @@ async function projectForm(ctx) {
     );
     if (!project) {
       ctx.root.replaceChildren(
-        empty("ไม่พบแอป", "แอปอาจถูกลบ หรือบัญชีนี้ไม่มีสิทธิ์"),
+        empty(uiText("App not found"), uiText("The app may have been deleted or you may lack access.")),
       );
       return;
     }
     if (!ctx.can("project.configure", project)) {
       ctx.root.replaceChildren(
-        empty("ไม่มีสิทธิ์แก้ไขแอป", "ติดต่อผู้ดูแลองค์กร"),
+        empty(uiText("You cannot edit this app"), uiText("Contact your organization administrator.")),
       );
       return;
     }
@@ -98,7 +99,7 @@ async function projectForm(ctx) {
   );
   if (!editing && !orgs.length) {
     ctx.root.replaceChildren(
-      empty("ไม่มีสิทธิ์สร้างแอป", "ติดต่อผู้ดูแลองค์กร"),
+      empty(uiText("You cannot create apps"), uiText("Contact your organization administrator.")),
     );
     return;
   }
@@ -135,8 +136,8 @@ async function projectForm(ctx) {
         (step === 1 ? "" : step === 2 ? "/repository" : "/review");
   const steps = h(
     "nav",
-    { class: "steps", "aria-label": "ขั้นตอนสร้างแอป" },
-    ...["Identity", "Source & runtime", "Review"].map((label, index) =>
+    { class: "steps", "aria-label": uiText("Application setup steps") },
+    ...[uiText("Identity"), uiText("Source & runtime"), uiText("Review")].map((label, index) =>
       link(
         [h("span", { class: "step-number" }, index + 1), label],
         route(index + 1),
@@ -146,22 +147,22 @@ async function projectForm(ctx) {
     h(
       "p",
       { class: "step-note" },
-      "ข้อมูลจะบันทึกบน host เมื่อยืนยันในขั้น Review เท่านั้น ระหว่างนี้เก็บ draft ในแท็บนี้",
+      uiText("Changes are saved on the host when you confirm the Review step. Your draft stays in this tab."),
     ),
   );
   const body = h("section", { class: "panel" });
   ctx.root.replaceChildren(
     heading(
-      editing ? `Edit ${project.name}` : "New application",
+      editing ? uiText("Edit {0}", project.name) : uiText("New application"),
       editing
-        ? "แก้ไข configuration แล้ว sync source ใหม่"
-        : "เชื่อม repository และกำหนดวิธีรันแอป",
-      link("ยกเลิก", "/projects", "btn secondary"),
+        ? uiText("Edit the configuration and sync the source again.")
+        : uiText("Connect a repository and choose how to run the app."),
+      link(uiText("Cancel"), "/projects", "btn secondary"),
     ),
     h("div", { class: "form-layout" }, steps, body),
   );
   if (ctx.route.step === 1) {
-    const name = field("Application name", "name", {
+    const name = field(uiText("Application name"), "name", {
       value: draft.name,
       required: true,
       maxLength: 80,
@@ -173,7 +174,7 @@ async function projectForm(ctx) {
       pattern: "[a-z][a-z0-9-]{0,62}",
       maxLength: 63,
       readOnly: editing,
-      hint: "ใช้เป็นชื่อ service และ release directory ล็อกหลังสร้าง",
+      hint: uiText("Used for the service name and release directory. Locked after creation."),
     });
     let manual = !!draft.slug;
     slug.control.oninput = () => {
@@ -182,20 +183,20 @@ async function projectForm(ctx) {
     name.control.oninput = () => {
       if (!manual && !editing) slug.control.value = slugify(name.control.value);
     };
-    const org = field("Organization", "organizationId", {
+    const org = field(uiText("Organization"), "organizationId", {
       choices: orgs.map((o) => [o.id, o.name]),
       value: draft.organizationId,
       required: true,
       disabled: editing && !ctx.master(),
     });
-    const type = field("Service type", "serviceType", {
+    const type = field(uiText("Service type"), "serviceType", {
       choices: [
-        ["web", "Web / API — HTTP endpoint"],
-        ["worker", "Worker — background process"],
+        ["web", uiText("Web / API — HTTP endpoint")],
+        ["worker", uiText("Worker — background process")],
       ],
       value: draft.serviceType,
       disabled: editing,
-      hint: "Web รับ HTTP ผ่านพอร์ต ส่วน Worker ไม่มีโดเมนหรือ health endpoint",
+      hint: uiText("Web services receive HTTP on a port. Workers have no domain or HTTP health endpoint."),
     });
     const f = form(
       async (v) => {
@@ -213,14 +214,14 @@ async function projectForm(ctx) {
       h(
         "div",
         { class: "form-heading" },
-        h("h2", {}, "Application identity"),
-        h("p", {}, "ตั้งชื่อ เลือกองค์กร และประเภทของ service"),
+        h("h2", {}, uiText("Application identity")),
+        h("p", {}, uiText("Name your app, select an organization and choose a service type.")),
       ),
       name,
       slug,
       org,
       type,
-      h("div", { class: "form-actions" }, submit("Continue to source →")),
+      h("div", { class: "form-actions" }, submit(uiText("Continue to source →"))),
     );
     f.addEventListener("input", () => ctx.dirty(true));
     body.append(f);
@@ -244,27 +245,27 @@ async function projectForm(ctx) {
       sourceLocked || sourceIsLocked(ctx.state.access, project, credentials);
     const source = h("div", { class: "stack" });
     const runtimeArea = h("div", { class: "stack" });
-    const repo = field("Repository URL", "repository", {
+    const repo = field(uiText("Repository URL"), "repository", {
       value: draft.repository,
       required: true,
       maxLength: 500,
       placeholder: "https://github.com/org/app.git",
       readOnly: boundLocked,
-      hint: "รองรับ HTTPS และ git@ URL เลือก protocol จาก URL ให้อัตโนมัติ",
+      hint: uiText("Supports HTTPS and git@ URLs. The protocol is selected from the URL."),
     });
-    const branch = field("Branch", "branch", {
+    const branch = field(uiText("Branch"), "branch", {
       value: draft.branch,
       required: true,
     });
-    const directory = field("App directory", "directory", {
+    const directory = field(uiText("App directory"), "directory", {
       value: draft.directory,
       required: true,
       placeholder: "/apps/web",
       readOnly: boundLocked,
     });
-    const credential = field("Git credential", "credentialId", {
+    const credential = field(uiText("Git credential"), "credentialId", {
       choices: [
-        ["", "Public repository / ไม่ใช้ token"],
+        ["", uiText("Public repository / no token")],
         ...sourceCredentials(
           ctx.state.access,
           credentials,
@@ -314,16 +315,16 @@ async function projectForm(ctx) {
     const settings = h("div", { class: "stack" });
     // A folder inside the app that survives deploys, rollbacks and restarts. Docker Compose keeps
     // its data in named volumes instead, so the box is hidden for that runtime.
-    const storageField = field("Mount path (optional)", "storagePath", {
+    const storageField = field(uiText("Mount path (optional)"), "storagePath", {
       value: draft.storagePath || "",
       placeholder: "uploads",
       maxLength: 160,
-      hint: "โฟลเดอร์ในแอปที่ต้องไม่หายเมื่อ deploy หรือ restart เช่น uploads หรือ public/uploads · มีผลใน deployment ถัดไป",
+      hint: uiText("Directory to preserve across deployments and restarts, such as uploads or public/uploads. Applies on the next deployment."),
     });
     const storageBox = h(
       "fieldset",
       {},
-      h("legend", {}, "Persistent storage"),
+      h("legend", {}, uiText("Persistent storage")),
       h("div", { class: "stack" }, storageField),
     );
     const note = h("small", { role: "status", class: "detect-note" });
@@ -353,8 +354,8 @@ async function projectForm(ctx) {
           detail: spec.detail,
           mark: () => runtimeMark(spec.logo),
           disabled: unavailable,
-          title: unavailable ? "ยังไม่ได้ติดตั้งบน host" : undefined,
-          tag: unavailable ? "ยังไม่ติดตั้ง" : seen ? "ตรวจพบ" : undefined,
+          title: unavailable ? uiText("Not installed on this host") : undefined,
+          tag: unavailable ? uiText("Not installed") : seen ? uiText("Detected") : undefined,
         };
       });
     const frameworkOptions = (selectedRuntime) => {
@@ -364,21 +365,21 @@ async function projectForm(ctx) {
       return [
         {
           value: "",
-          label: "ไม่มี framework",
-          detail: "ใช้ runtime อย่างเดียว",
+          label: uiText("No framework"),
+          detail: uiText("Runtime only"),
           mark: () => runtimeMark(runtimes[selectedRuntime]?.logo),
         },
         ...frameworksFor(selectedRuntime).map(({ name, label }) => ({
           value: name,
           label,
-          detail: seen.includes(name) ? "ตรวจพบจาก repository" : "เลือกเอง",
+          detail: seen.includes(name) ? uiText("Detected from repository") : uiText("Manual selection"),
           mark: () => runtimeMark(name),
-          tag: seen.includes(name) ? "ตรวจพบ" : undefined,
+          tag: seen.includes(name) ? uiText("Detected") : undefined,
         })),
       ];
     };
     const runtimePicker = picker({
-      label: "Runtime",
+      label: uiText("Runtime"),
       name: "runtime",
       value: draft.runtime,
       options: runtimeOptions(),
@@ -393,12 +394,12 @@ async function projectForm(ctx) {
       },
     });
     const frameworkPicker = picker({
-      label: "Framework (optional)",
+      label: uiText("Framework (optional)"),
       name: "framework",
       value: draft.framework || "",
       options: frameworkOptions(draft.runtime),
       disabled: runtimeLocked,
-      hint: "เลือกเอง หรือให้ระบบตรวจจาก repository",
+      hint: uiText("Choose manually or detect from the repository."),
       onChange: (value) => {
         picks++;
         keepRuntime();
@@ -444,7 +445,7 @@ async function projectForm(ctx) {
           h(
             "strong",
             {},
-            "ตรวจพบ ",
+            uiText("Detected "),
             framework ? frameworkLabel(framework) : runtimes[name]?.label,
             " · ",
             runtimes[name]?.label,
@@ -468,13 +469,13 @@ async function projectForm(ctx) {
             h(
               "div",
               { class: "form-columns" },
-              field("Node major", "nodeMajor", {
+              field(uiText("Node major"), "nodeMajor", {
                 choices: [20, 22, 24, 26],
                 value: draft.nodeMajor,
               }),
-              field("Package manager", "nodePackageManager", {
+              field(uiText("Package manager"), "nodePackageManager", {
                 choices: [
-                  ["auto", "Auto (from lockfile)"],
+                  ["auto", uiText("Auto (from lockfile)")],
                   ["npm", "npm"],
                   ["pnpm", "pnpm"],
                 ],
@@ -486,11 +487,11 @@ async function projectForm(ctx) {
           h(
             "div",
             { class: "form-columns" },
-            field("Build script", "buildScript", {
+            field(uiText("Build script"), "buildScript", {
               value: draft.buildScript ?? "",
-              hint: "ชื่อ package script เว้นว่างเพื่อข้าม build",
+              hint: uiText("Package script name. Leave blank to skip the build."),
             }),
-            field("Start script", "startScript", {
+            field(uiText("Start script"), "startScript", {
               value: draft.startScript || "start",
               required: true,
             }),
@@ -499,10 +500,10 @@ async function projectForm(ctx) {
       }
       if (selected === "go")
         settings.append(
-          field("Go package", "goPackage", {
+          field(uiText("Go package"), "goPackage", {
             value: draft.goPackage || ".",
             required: true,
-            hint: "โฟลเดอร์ที่มี main package เช่น . หรือ ./cmd/server",
+            hint: uiText("Directory containing the main package, such as . or ./cmd/server"),
           }),
         );
       if (selected === "python")
@@ -510,28 +511,28 @@ async function projectForm(ctx) {
           h(
             "div",
             { class: "form-columns" },
-            field("Run type", "pythonMode", {
+            field(uiText("Run type"), "pythonMode", {
               choices: isWorker(draft)
                 ? ["script"]
                 : ["script", "asgi", "wsgi"],
               value: isWorker(draft) ? "script" : draft.pythonMode,
             }),
-            field("Entry file / module", "pythonEntry", {
+            field(uiText("Entry file / module"), "pythonEntry", {
               value: draft.pythonEntry || "main.py",
               required: true,
             }),
           ),
-          field("Dependencies", "pythonInstall", {
+          field(uiText("Dependencies"), "pythonInstall", {
             choices: ["requirements", "project", "none"],
             value: draft.pythonInstall,
           }),
-          field("Requirements path", "pythonRequirements", {
+          field(uiText("Requirements path"), "pythonRequirements", {
             value: draft.pythonRequirements || "requirements.txt",
           }),
         );
       if (selected === "php")
         settings.append(
-          field("Run mode", "phpMode", {
+          field(uiText("Run mode"), "phpMode", {
             choices: [
               ["server", "PHP built-in server"],
               ["artisan", "Laravel / artisan"],
@@ -539,31 +540,31 @@ async function projectForm(ctx) {
             ],
             value: draft.phpMode,
           }),
-          field("Document root", "phpDocroot", {
+          field(uiText("Document root"), "phpDocroot", {
             value: draft.phpDocroot || "public",
           }),
-          field("Router file (optional)", "phpRouter", {
+          field(uiText("Router file (optional)"), "phpRouter", {
             value: draft.phpRouter || "",
           }),
-          field("Dependencies", "phpInstall", {
+          field(uiText("Dependencies"), "phpInstall", {
             choices: ["composer", "none"],
             value: draft.phpInstall,
           }),
         );
       if (selected === "docker-compose")
         settings.append(
-          field("Compose file", "composeFile", {
+          field(uiText("Compose file"), "composeFile", {
             value: draft.composeFile || "compose.yaml",
             required: true,
           }),
-          field("Compose service", "composeService", {
+          field(uiText("Compose service"), "composeService", {
             value: draft.composeService || "web",
             required: true,
           }),
           h(
             "p",
             { class: "notice warning" },
-            "Compose repository ต้องเป็น source ที่คุณเชื่อถือ และผ่าน policy ของ host ก่อน activate",
+            uiText("Use a trusted Compose repository. It must pass the host policy before activation."),
           ),
         );
     };
@@ -585,7 +586,7 @@ async function projectForm(ctx) {
         ctx.dirty(true);
         if (!quiet)
           ctx.toast(
-            `เลือก ${frameworkLabel(draft.framework) || runtimes[name]?.label} ให้แล้ว`,
+            uiText("Selected {0}", frameworkLabel(draft.framework) || runtimes[name]?.label),
           );
       }
       paintPickers();
@@ -595,13 +596,13 @@ async function projectForm(ctx) {
         name
           ? startedAt === picks
             ? ""
-            : "ตรวจพบ runtime แล้ว แต่คงค่าที่คุณเลือกไว้ · เปลี่ยน runtime เพื่อใช้ค่าที่ตรวจพบ"
-          : result.notice || "ยังตรวจ runtime ไม่ได้ เลือกเองได้",
+            : uiText("Runtime detected. Your selection was kept. Change the runtime to use the detected settings.")
+          : result.notice || uiText("Runtime could not be detected. Select it manually."),
       );
     };
     const detectNow = async ({ quiet, startedAt = picks }) => {
       const spec = requestSpec();
-      setNote("busy", "กำลังอ่าน metadata ของ repository…");
+      setNote("busy", uiText("Reading repository metadata…"));
       try {
         const result = await ctx.api.post("/api/projects/runtime-detect", spec);
         if (!fresh(spec)) return false;
@@ -609,7 +610,7 @@ async function projectForm(ctx) {
         return true;
       } catch (error) {
         if (fresh(spec))
-          setNote("error", `ตรวจอัตโนมัติไม่สำเร็จ: ${error.message}`);
+          setNote("error", uiText("Automatic detection failed: {0}", error.message));
         throw error;
       }
     };
@@ -617,17 +618,17 @@ async function projectForm(ctx) {
     const inspect = async ({ quiet }) => {
       const spec = requestSpec();
       const startedAt = picks;
-      setNote("busy", "กำลังดึง branch และตรวจ App อัตโนมัติ…");
+      setNote("busy", uiText("Fetching branches and detecting the app…"));
       let names;
       try {
         const result = await ctx.api.post("/api/git/branches", spec);
         names = (result.branches || []).map((b) =>
           typeof b === "string" ? b : b.name,
         );
-        if (!names.length) throw new Error("ไม่พบ branch ที่เลือกได้ใน repository นี้");
+        if (!names.length) throw new Error(uiText("This repository has no selectable branches."));
       } catch (error) {
         if (ctx.active() && JSON.stringify(requestSpec()) === JSON.stringify(spec))
-          setNote("error", `อ่าน repository ไม่สำเร็จ: ${error.message}`);
+          setNote("error", uiText("Could not read repository: {0}", error.message));
         if (!quiet) throw error;
         return false;
       }
@@ -640,7 +641,7 @@ async function projectForm(ctx) {
           ? "main"
           : names[0];
       branch.control.value = wanted;
-      if (!quiet) ctx.toast(`พบ ${names.length} branches แล้ว`);
+      if (!quiet) ctx.toast(uiText("Found {0} branches", names.length));
       if (runtimeLocked) {
         setNote("", "");
         return true;
@@ -713,7 +714,7 @@ async function projectForm(ctx) {
       })
       .catch(() => {});
     const detect = button(
-      "ตรวจ App อัตโนมัติ",
+      uiText("Detect application"),
       async () => {
         if (repo.control.reportValidity()) await detectNow({ quiet: false });
       },
@@ -721,7 +722,7 @@ async function projectForm(ctx) {
       { disabled: boundLocked || runtimeLocked },
     );
     const branches = button(
-      "Fetch branches",
+      uiText("Fetch branches"),
       async () => {
         if (repo.control.reportValidity()) await inspect({ quiet: false });
       },
@@ -732,14 +733,14 @@ async function projectForm(ctx) {
       h(
         "div",
         { class: "form-heading" },
-        h("h2", {}, "Source"),
+        h("h2", {}, uiText("Source")),
         h("p", {}, draft.name, " · ", draft.organization),
       ),
       boundLocked &&
         h(
           "p",
           { class: "notice" },
-          "Credential ถูกผูกกับ source เดิม บัญชีนี้แก้ repository และ credential ไม่ได้",
+          uiText("The credential is bound to the original source. This account cannot change the repository or credential."),
         ),
       repo,
       credential,
@@ -753,13 +754,13 @@ async function projectForm(ctx) {
       h(
         "div",
         { class: "form-heading" },
-        h("h2", {}, "Runtime configuration"),
+        h("h2", {}, uiText("Runtime configuration")),
         h(
           "p",
           {},
           isWorker(draft)
-            ? "Worker ไม่ใช้ HTTP port หรือ domain"
-            : "กำหนดวิธี install, build และเริ่ม service",
+            ? uiText("Workers do not use an HTTP port or domain.")
+            : uiText("Configure installation, build and startup."),
         ),
       ),
       found,
@@ -770,7 +771,7 @@ async function projectForm(ctx) {
     );
     let port, auto, health, healthPath;
     if (!isWorker(draft)) {
-      port = field("Internal port", "port", {
+      port = field(uiText("Internal port"), "port", {
         type: "number",
         min: 1024,
         max: 65535,
@@ -778,7 +779,7 @@ async function projectForm(ctx) {
         readOnly: draft.autoPort !== false,
       });
       auto = check(
-        "เลือกพอร์ตว่างอัตโนมัติ",
+        uiText("Choose an available port automatically"),
         "autoPort",
         draft.autoPort !== false,
       );
@@ -786,19 +787,19 @@ async function projectForm(ctx) {
         port.control.readOnly = e.target.checked;
       };
       health = check(
-        "ตรวจ HTTP ก่อน activate",
+        uiText("Check HTTP before activation"),
         "healthCheckEnabled",
         draft.healthCheckEnabled !== false,
-        "รับสถานะ 2xx หรือ 3xx จาก loopback",
+        uiText("Accept a 2xx or 3xx response on loopback"),
       );
-      healthPath = field("Health path", "healthCheckPath", {
+      healthPath = field(uiText("Health path"), "healthCheckPath", {
         value: draft.healthCheckPath || "/",
       });
       runtimeArea.append(
         h(
           "fieldset",
           {},
-          h("legend", {}, "HTTP service"),
+          h("legend", {}, uiText("HTTP service")),
           h("div", { class: "stack" }, auto, port, health, healthPath),
         ),
       );
@@ -846,7 +847,7 @@ async function projectForm(ctx) {
         "div",
         { class: "form-actions" },
         link("← Identity", route(1), "btn secondary"),
-        submit("Review configuration →"),
+        submit(uiText("Review configuration →")),
       ),
     );
     f.addEventListener("input", () => ctx.dirty(true));
@@ -882,11 +883,11 @@ async function projectForm(ctx) {
         h(
           "div",
           {},
-          h("h2", {}, "Review your application"),
+          h("h2", {}, uiText("Review your application")),
           h(
             "p",
             {},
-            "ยืนยันค่าแล้ว sync source — ขั้นนี้ยังไม่สร้าง release หรือเริ่ม service",
+            uiText("Confirm settings and sync the source. Build and activation happen when you create a release."),
           ),
         ),
       ),
@@ -902,26 +903,26 @@ async function projectForm(ctx) {
           Directory: draft.directory,
           Branch: draft.branch,
           Runtime: runtimeName(draft),
-          Build: draft.buildScript || "Skip build",
+          Build: draft.buildScript || uiText("Skip build"),
           Start: draft.startScript,
           Storage:
-            draft.runtime === "docker-compose" ? "Named volumes" : draft.storagePath,
+            draft.runtime === "docker-compose" ? uiText("Named volumes") : draft.storagePath,
           Port: isWorker(draft)
-            ? "No HTTP endpoint"
+            ? uiText("No HTTP endpoint")
             : draft.autoPort
-              ? "Auto"
+              ? uiText("Auto")
               : draft.port,
           Health: isWorker(draft)
-            ? "Not applicable"
+            ? uiText("Not applicable")
             : draft.healthCheckEnabled
               ? draft.healthCheckPath
-              : "Disabled",
+              : uiText("Disabled"),
         }).flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v || "—")]),
       ),
       h(
         "p",
         { class: "notice" },
-        "หลัง sync ให้เปิด workspace ของแอปเพื่อตั้ง ENV และ Create release",
+        uiText("After syncing, open the app workspace to configure environment variables and create a release."),
       ),
       form(
         async () => {
@@ -932,8 +933,8 @@ async function projectForm(ctx) {
           ctx.dirty(false);
           ctx.toast(
             result.project?.sync?.status === "synced"
-              ? "บันทึกและ sync source แล้ว"
-              : result.project?.sync?.detail || "บันทึกแอปแล้ว",
+              ? uiText("Settings saved and source synced")
+              : result.project?.sync?.detail || uiText("Application saved"),
           );
           await ctx.go("/projects");
         },
@@ -941,7 +942,7 @@ async function projectForm(ctx) {
           "div",
           { class: "form-actions" },
           link("← Source & runtime", route(2), "btn secondary"),
-          submit("บันทึกและ sync source"),
+          submit(uiText("Save and sync source")),
         ),
       ),
     ),
@@ -953,26 +954,26 @@ async function logs(ctx) {
   );
   if (!p) {
     ctx.root.replaceChildren(
-      empty("ไม่พบแอป", "ตรวจ slug หรือสิทธิ์การเข้าถึง"),
+      empty(uiText("App not found"), uiText("Check the slug or your access permissions.")),
     );
     return;
   }
   const output = h(
     "pre",
-    { class: "code logs-output", tabIndex: 0, "aria-label": "Runtime logs" },
-    "กำลังอ่าน log…",
+    { class: "code logs-output", tabIndex: 0, "aria-label": uiText("Runtime logs") },
+    uiText("Reading logs…"),
   );
   const unit = h("small", { class: "mono" });
   const notice = h("div", { class: "notice", hidden: true });
   const auto = check(
-    "Auto refresh",
+    uiText("Auto refresh"),
     "auto",
     true,
-    "อัปเดตทุก 5 วินาที เฉพาะตอนแท็บกำลังเปิด",
+    uiText("Updates every five seconds while this tab is active."),
   );
   const runtime = panel(
-    "Runtime log",
-    "บรรทัดล่าสุดจาก systemd unit ของ release ที่ทำงานอยู่",
+    uiText("Runtime log"),
+    uiText("Latest lines from the active release’s systemd unit."),
   );
   const load = async () => {
     const result = await ctx.api.get(
@@ -983,17 +984,17 @@ async function logs(ctx) {
     unit.textContent = result.unit || "";
     notice.hidden = !result.simulated && result.available !== false;
     notice.textContent = result.simulated
-      ? "Local sandbox — ไม่ใช่ log จริงของ host"
-      : result.notice || "ยังอ่าน log ไม่ได้";
+      ? uiText("Local sandbox — simulated host logs")
+      : result.notice || uiText("Logs unavailable");
     const bottom =
       output.scrollTop + output.clientHeight >= output.scrollHeight - 4;
-    output.textContent = result.lines?.join("\n") || "ยังไม่มี log";
+    output.textContent = result.lines?.join("\n") || uiText("No logs yet");
     if (bottom) output.scrollTop = output.scrollHeight;
   };
   runtime
     .querySelector("header")
     .append(
-      button(icon("refresh"), load, "icon", { "aria-label": "รีเฟรช log" }),
+      button(icon("refresh"), load, "icon", { "aria-label": uiText("Refresh logs") }),
     );
   runtime.append(
     h(
@@ -1005,8 +1006,8 @@ async function logs(ctx) {
     ),
   );
   const history = panel(
-    "Release history",
-    "เลือก release เพื่อดูเหตุการณ์และ build output",
+    uiText("Release history"),
+    uiText("Choose a release to view events and build output."),
   );
   history.append(
     ...(p.deployment?.releases || []).map((r) =>
@@ -1024,7 +1025,7 @@ async function logs(ctx) {
           { class: "actions" },
           badge(r.status, r.status === "failed" ? "danger" : "neutral"),
           button(
-            "Log",
+            uiText("Log"),
             () => {
               const d = ctx.dialog("Release " + short(r.id), { wide: true });
               d.body.append(
@@ -1049,12 +1050,12 @@ async function logs(ctx) {
     ),
   );
   if (!p.deployment?.releases?.length)
-    history.append(empty("ยังไม่มี release", "ประวัติจะปรากฏเมื่อ deploy"));
+    history.append(empty(uiText("No releases yet"), uiText("History appears after deployment.")));
   ctx.root.replaceChildren(
     heading(
       p.name + " / Logs",
       p.slug + " · " + p.branch,
-      link("Applications", "/projects", "btn secondary"),
+      link(uiText("Applications"), "/projects", "btn secondary"),
     ),
     h("div", { class: "split" }, runtime, history),
   );

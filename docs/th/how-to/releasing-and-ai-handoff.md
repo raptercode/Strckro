@@ -55,7 +55,7 @@ Script ใช้ `git archive HEAD` รักษา LF ของ shell scripts �
 
 ## 5. Publish และตรวจ downloaded assets
 
-ใช้ `gh release create` พร้อมทั้งสาม assets, `--verify-tag`, title และ `--notes-file` ที่อยู่นอก checkout จากนั้นดู release ดาวน์โหลดใหม่และตรวจ signature/hash ซ้ำ ตรวจ stable feed ชี้ immutable tag archive, remote branch/tag SHA และไม่เป็น draft/prerelease รายละเอียด PowerShell แบบเต็มในฉบับ English
+ใช้ `gh release create` พร้อม archive, checksum, stable.json, install.sh และ install.sh.sha256, `--verify-tag`, title และ `--notes-file` ที่อยู่นอก checkout จากนั้นดู release ดาวน์โหลดใหม่และตรวจ signature/hash ซ้ำ ตรวจ stable feed ชี้ immutable tag archive, remote branch/tag SHA และไม่เป็น draft/prerelease รายละเอียด PowerShell แบบเต็มในฉบับ English
 
 เผยแพร่ [public bootstrap](bootstrap-hosting.md) แยกจาก release assets เมื่อมีการแก้ `install.sh` ต้องตรวจ public bytes/shell syntax และคำสั่งติดตั้งบน staging การมีไฟล์ใน Git ไม่ยืนยัน URL live แล้ว
 

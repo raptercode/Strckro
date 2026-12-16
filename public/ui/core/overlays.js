@@ -1,3 +1,4 @@
+import { uiText } from "./i18n.js";
 import { h, button, icon, field, submit } from "./dom.js";
 const openDialogs = new Set();
 export function toast(message, error = false) {
@@ -42,9 +43,9 @@ export function dialog(title, options = {}) {
           dirty &&
           !force &&
           !(await confirm(
-            "ทิ้งการแก้ไขที่ยังไม่บันทึก?",
-            "ค่าที่แก้ไว้ในหน้าต่างนี้จะหายไป",
-            "ทิ้งการแก้ไข",
+            uiText("Discard unsaved changes?"),
+            uiText("Changes in this window will be lost."),
+            uiText("Discard changes"),
           ))
         )
           return false;
@@ -65,13 +66,13 @@ export function dialog(title, options = {}) {
         h(
           "span",
           { class: "overline" },
-          options.sheet ? "APPLICATION WORKSPACE" : "STRCKRO",
+          options.sheet ? uiText("APPLICATION WORKSPACE") : "STRCKRO",
         ),
         h("h2", {}, title),
         meta,
       ),
       button(icon("close"), () => handle.close(), "icon", {
-        "aria-label": "ปิด",
+        "aria-label": uiText("Close"),
       }),
     ),
     body,
@@ -112,7 +113,7 @@ export async function closeDialogs() {
     if (!(await handle.close())) return false;
   return true;
 }
-export function confirm(title, description, accept = "ยืนยัน", exact) {
+export function confirm(title, description, accept = uiText("Confirm"), exact) {
   return new Promise((resolve) => {
     const d = dialog(title);
     d.body.append(h("p", { class: "muted" }, description));
@@ -125,7 +126,7 @@ export function confirm(title, description, accept = "ยืนยัน", exact
       exact ? "danger" : "primary",
     );
     if (exact) {
-      const f = field(`พิมพ์ ${exact} เพื่อยืนยัน`, "confirmation", {
+      const f = field(uiText("Type {0} to confirm", exact), "confirmation", {
         autocomplete: "off",
       });
       ok.disabled = true;
@@ -135,7 +136,7 @@ export function confirm(title, description, accept = "ยืนยัน", exact
       d.body.append(f);
     }
     d.actions.append(
-      button("ยกเลิก", () => d.close(true)),
+      button(uiText("Cancel"), () => d.close(true)),
       ok,
     );
     d.onClosed = () => resolve(false);
@@ -143,7 +144,7 @@ export function confirm(title, description, accept = "ยืนยัน", exact
 }
 export function secretReveal(title, value) {
   const d = dialog(title);
-  const text = field("แสดงครั้งเดียว คัดลอกไปเก็บใน secret manager", "secret", {
+  const text = field(uiText("Shown once. Copy it to your secret manager."), "secret", {
     type: "textarea",
     value,
     readOnly: true,
@@ -151,15 +152,15 @@ export function secretReveal(title, value) {
     autocomplete: "off",
   });
   d.body.append(
-    h("p", { class: "notice" }, "ระบบจะไม่แสดงค่านี้อีกหลังปิดหน้าต่าง"),
+    h("p", { class: "notice" }, uiText("This value will be hidden when you close this window.")),
     text,
   );
   d.actions.append(
-    button("คัดลอก", async () => {
+    button(uiText("Copy"), async () => {
       await navigator.clipboard.writeText(value);
-      toast("คัดลอกแล้ว");
+      toast(uiText("Copied"));
     }),
-    button("ซ่อนและปิด", () => d.close(true), "primary"),
+    button(uiText("Hide and close"), () => d.close(true), "primary"),
   );
   d.onClosed = () => {
     text.control.value = "";
@@ -168,7 +169,7 @@ export function secretReveal(title, value) {
 }
 export function installFeedback() {
   document.addEventListener("app-error", (e) =>
-    toast(e.detail?.message || "ดำเนินการไม่สำเร็จ", true),
+    toast(e.detail?.message || uiText("Action failed"), true),
   );
   document.addEventListener("app-toast", (e) => toast(e.detail));
 }

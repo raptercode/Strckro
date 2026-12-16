@@ -51,7 +51,8 @@ export function splitNginxDump(dump) {
 export function summarizeManagedNginx(dump, { sitePath, enabledPath, hosts, port }) {
   const files = splitNginxDump(dump);
   const managed = files.filter((file) => file.path === sitePath || file.path === enabledPath);
-  const others = files.filter((file) => file.path !== sitePath && file.path !== enabledPath);
+  // The tunnel site repeats a project's hostname on its own Unix socket; it is not a competing claim.
+  const others = files.filter((file) => file.path !== sitePath && file.path !== enabledPath && !file.path.endsWith('/strckro-tunnel.conf'));
   const proxyNeedle = `http://127.0.0.1:${port}`;
   const named = (body) => hosts.every((host) => body.includes(host));
   const loaded = managed.some((file) => named(file.body));

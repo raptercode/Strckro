@@ -61,9 +61,14 @@ for (const preset of ['viewer', 'operator', 'maintainer']) {
     const access = await request(base, '/api/access', member);
     assert.equal(access.body.user.role, 'user');
     assert.deepEqual((await request(base, '/api/projects', member)).body.projects.map((p) => p.slug), ['alpha']);
-    for (const path of ['/api/members', '/api/doctor', '/api/metrics', '/api/git-config', '/api/mail', '/api/databases', '/api/software-update']) {
+    for (const path of ['/api/members', '/api/doctor', '/api/metrics', '/api/git-config', '/api/mail', '/api/software-update']) {
       assert.equal((await request(base, path, member)).status, 403, path);
     }
+    // Only a template that grants database access opens the list, and it
+    // stays empty until a Master shares a connection with the organization.
+    const databases = await request(base, '/api/databases', member);
+    if (PERMISSION_PRESETS[preset].includes('database.read')) assert.deepEqual(databases.body.connections, []);
+    else assert.equal(databases.status, 403);
     assert.deepEqual((await request(base, '/api/credentials', member)).body.credentials, []);
     assert.equal((await request(base, `/api/members/${userId}`, member, 'PATCH', { role: 'master' })).status, 403);
     assert.equal((await request(base, '/api/projects/alpha', member, 'DELETE', {})).status, 403);

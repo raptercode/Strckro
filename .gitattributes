@@ -1,6 +1,8 @@
 *.sh text eol=lf
 *.mjs text eol=lf
-dist/ export-ignore
-release-out/ export-ignore
+/dist export-ignore
+/release-out export-ignore
 
-docs/knowledge-local/ export-ignore
+/docs/knowledge-local export-ignore
+/.claude export-ignore
+/docs/strckro-v2-plan.md export-ignore

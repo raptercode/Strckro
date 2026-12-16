@@ -1,3 +1,4 @@
+import { language, uiText } from "../../core/i18n.js";
 // Mail setup as one live checklist: connectivity → identity → delivery → DNS → activate → mailbox → test.
 // Every row can be opened and re-checked at any time; a row is blocked exactly when the old wizard step was.
 import {
@@ -15,15 +16,15 @@ import {
   track,
 } from "../../core/dom.js";
 import { domainHealth, mailHref, mailStepAvailable } from "./model.js";
-import { dnsRecords, portReadout, deliveryLabel } from "./parts.js";
+import { dnsRecords, portReadout, deliveryLabel, mailboxPasswordGenerator } from "./parts.js";
 import { SETUP_ROWS, setupChecklist, setupRowFromSearch } from "./checklist.js";
 
 const TEST_TONE = { passed: "success", simulated: "neutral", failed: "danger" };
 const STATE_LABEL = {
-  ready: "Ready",
+  ready: uiText("Ready"),
   action: "Needs action",
-  blocked: "Blocked",
-  checking: "Checking…",
+  blocked: uiText("Blocked"),
+  checking: uiText("Checking…"),
 };
 const ARRIVAL_WAIT_MS = 30_000;
 const ARRIVAL_POLL_MS = 3_000;
@@ -70,7 +71,7 @@ export async function wizard(ctx) {
       identity: [mail.hostname, names, mail.ptr, mail.outboundMode],
       delivery: [mail.outboundMode, mail.relay, mail.readiness?.outbound?.recommendation?.mode],
       dns: [mail.hostname, mail.domains],
-      activate: [mail.hostname, names, mail.outboundMode, mail.configure, data.tool?.status],
+      activate: [mail.betaEnabled, mail.hostname, names, mail.outboundMode, mail.configure, data.tool?.status],
       mailbox: [mail.mailboxes, names, mail.configure?.status],
       test: [mail.mailboxes, mail.lastTest],
     }[id];
@@ -142,7 +143,7 @@ export async function wizard(ctx) {
       },
     },
     dns: {
-      label: "DNS records",
+      label: uiText("DNS records"),
       available: (mail) => mailStepAvailable(3, mail),
       run: async () => {
         for (const entry of data.mail.domains)
@@ -168,7 +169,7 @@ export async function wizard(ctx) {
     gate(id);
     await checking([id], () => checks[id].run());
     await refresh();
-    if (id === "ports") ctx.toast("ตรวจ connectivity แล้ว");
+    if (id === "ports") ctx.toast(uiText("Connectivity checked"));
   };
   const recheckAll = async () => {
     const ids = Object.keys(checks).filter(
@@ -186,7 +187,7 @@ export async function wizard(ctx) {
       }
     });
     await refresh();
-    if (!failed) ctx.toast("Checked " + ids.length + " items");
+    if (!failed) ctx.toast(uiText("Checked ") + ids.length + " items");
   };
 
   // Saves through an endpoint, then reads the state again. A refused step never reaches the server.
@@ -207,7 +208,7 @@ export async function wizard(ctx) {
         h(
           "p",
           { class: "muted" },
-          "ตรวจ outbound SMTP 25/587/2525 และ inbound policy ก่อนเลือกวิธีส่งเมล",
+          uiText("Check outgoing SMTP on 25, 587 and 2525 and inbound port policy before choosing delivery."),
         ),
         portReadout(report),
         report?.outbound?.recommendation &&
@@ -218,7 +219,7 @@ export async function wizard(ctx) {
     identity() {
       const mail = data.mail;
       const configured = mail.configure?.status === "configured";
-      const domainSubmit = submit("Add domain");
+      const domainSubmit = submit(uiText("Add domain"));
       domainSubmit.disabled = !mail.hostname;
       const hostnameForm = watch(
         form(
@@ -228,28 +229,28 @@ export async function wizard(ctx) {
             // Typing in the domain form below must survive this save.
             await refresh({ keep: ["identity"] });
             domainSubmit.disabled = false;
-            ctx.toast("บันทึก hostname แล้ว");
+            ctx.toast(uiText("Hostname saved"));
           },
-          field("Mail hostname", "hostname", {
+          field(uiText("Mail hostname"), "hostname", {
             value: mail.hostname || data.suggestions?.hostname || "",
             required: true,
             placeholder: "mail.example.com",
-            hint: "ใช้ A/AAAA record ชี้มายัง IP ของ host ไม่ใช้ CNAME ที่ถูก proxy",
+            hint: uiText("Point an A/AAAA record to the host IP. Avoid proxied CNAMEs."),
           }),
-          submit("Save hostname"),
+          submit(uiText("Save hostname")),
         ),
       );
       const domainForm = watch(
         form(
           async (v) => {
             await act("identity", "/api/mail/domains", { domain: v.domain.trim() });
-            ctx.toast("เพิ่ม mail domain แล้ว");
+            ctx.toast(uiText("Mail domain added"));
           },
-          field("Domain", "domain", {
+          field(uiText("Domain"), "domain", {
             required: true,
             placeholder: data.suggestions?.domains?.[0] || "example.com",
           }),
-          !mail.hostname && h("small", {}, "บันทึก mail hostname ก่อนเพิ่ม domain"),
+          !mail.hostname && h("small", {}, uiText("Save the mail hostname before adding a domain.")),
           domainSubmit,
         ),
       );
@@ -267,17 +268,17 @@ export async function wizard(ctx) {
           h(
             "small",
             {},
-            "PTR ตั้งที่ผู้ให้บริการ server ไม่ใช่ที่ DNS ของโดเมน จำเป็นเฉพาะการส่งแบบ Direct MX",
+            uiText("Set PTR with your server provider. Direct MX delivery requires it."),
           ),
         ),
         h("hr", { class: "divider" }),
-        h("h3", {}, "Mail domains"),
+        h("h3", {}, uiText("Mail domains")),
         h(
           "small",
           {},
           mail.domains.length + " / " + data.maxDomains + " domains",
           configured &&
-            " · หลัง activate แล้ว เพิ่มหรือลบโดเมนได้จากหน้า Mail → Domains โดยไม่ต้องทำขั้นตอนนี้ซ้ำ",
+            uiText(" · After activation, manage domains from Mail → Domains."),
         ),
         ...mail.domains.map((entry) =>
           h(
@@ -285,16 +286,16 @@ export async function wizard(ctx) {
             { class: "list-row" },
             h("strong", {}, entry.domain),
             button(
-              "Remove",
+              uiText("Remove"),
               async () => {
                 const boxes = entry.mailboxCount || 0;
                 if (
                   await ctx.confirm(
-                    "ลบ mail domain?",
+                    uiText("Remove mail domain?"),
                     boxes
-                      ? `${entry.domain} และ mailbox ${boxes} กล่องของโดเมนนี้จะถูกลบออกจากระบบ`
+                      ? uiText("{0} and its {1} mailboxes will be removed.", entry.domain, boxes)
                       : entry.domain,
-                    "Remove",
+                    uiText("Remove"),
                   )
                 )
                   await act(
@@ -317,34 +318,34 @@ export async function wizard(ctx) {
     delivery() {
       const mail = data.mail;
       const report = mail.readiness;
-      const mode = field("Delivery mode", "mode", {
+      const mode = field(uiText("Delivery mode"), "mode", {
         choices: [
-          ["direct", "Direct MX — outbound port 25"],
+          ["direct", uiText("Direct MX — outbound port 25")],
           ["relay-587", "SMTP relay — port 587"],
           ["relay-2525", "SMTP relay — port 2525"],
         ],
         value: mail.outboundMode || report?.outbound?.recommendation?.mode || "relay-587",
       });
-      const host = field("Relay host", "host", {
+      const host = field(uiText("Relay host"), "host", {
         value: mail.relay?.host || "",
         placeholder: "smtp.provider.com",
       });
-      const port = field("Port", "port", {
+      const port = field(uiText("Port"), "port", {
         type: "number",
         min: 1,
         max: 65535,
         value: mail.relay?.port || 587,
       });
-      const username = field("Relay username", "username", {
+      const username = field(uiText("Relay username"), "username", {
         value: mail.relay?.username || "",
         autocomplete: "off",
       });
-      const password = field("Relay password", "password", {
+      const password = field(uiText("Relay password"), "password", {
         type: "password",
         autocomplete: "new-password",
         hint: mail.relay?.hasPassword
-          ? "เว้นว่างเพื่อใช้รหัสผ่านเดิม"
-          : "กรอก SMTP credential จาก provider",
+          ? uiText("Leave blank to keep the current password")
+          : uiText("Enter the SMTP credentials from your provider."),
       });
       const relay = h(
         "div",
@@ -377,16 +378,16 @@ export async function wizard(ctx) {
               };
             clean(f);
             await act("delivery", "/api/mail/outbound-mode", payload);
-            ctx.toast("บันทึกโหมดส่งแล้ว");
+            ctx.toast(uiText("Delivery mode saved"));
           },
           mode,
           relay,
           h(
             "p",
             { class: "notice" },
-            "ถ้า SMTP ทุกพอร์ตถูกบล็อค ใช้ HTTPS email API ภายนอกแทนการตั้ง mail relay บน host นี้",
+            uiText("If all SMTP ports are blocked, use an external HTTPS email API."),
           ),
-          submit("Save delivery mode"),
+          submit(uiText("Save delivery mode")),
         ),
       );
       return f;
@@ -399,7 +400,7 @@ export async function wizard(ctx) {
         h(
           "p",
           { class: "notice" },
-          "คัดลอก records ไปที่ผู้ให้บริการ DNS โดยตั้ง TTL = Auto การ propagate อาจใช้เวลา ขั้นนี้ไม่บล็อกขั้นถัดไป: ไปต่อได้เลยแล้วระบบจะแสดงผลตรวจล่าสุดให้ในหน้า Mail → Domains",
+          uiText("Publish these records with TTL set to Auto. DNS propagation can take time. Continue setup and check results under Mail → Domains."),
         ),
         ...data.mail.domains.map((entry) => {
           const health = domainHealth(entry);
@@ -416,7 +417,7 @@ export async function wizard(ctx) {
               "div",
               { class: "panel-body stack" },
               dnsRecords(entry),
-              button("Check this domain", async () => {
+              button(uiText("Check this domain"), async () => {
                 await act(
                   "dns",
                   "/api/mail/domains/" + encodeURIComponent(entry.domain) + "/dns-check",
@@ -433,29 +434,35 @@ export async function wizard(ctx) {
       const mail = data.mail;
       const configured = mail.configure?.status === "configured";
       const installed = data.tool?.status === "Installed";
+      if (!mail.betaEnabled && !configured) {
+        return h("div", { class: "stack" },
+          h("p", { class: "notice warning" }, uiText("Mail Beta has no managed inbound spam filter or SPF/DMARC enforcement. A compromised mailbox can affect the reputation of this host’s IP.")),
+          button(uiText("Enable Mail Beta"), () => act("activate", "/api/mail/opt-in", { confirm: true }), "primary"),
+        );
+      }
       return h(
         "div",
         { class: "stack" },
         h(
           "p",
           { class: "notice warning" },
-          "ขั้นนี้ติดตั้ง package เขียน configuration และเปิดพอร์ตบน host จริง ทำครั้งเดียว: หลังจากนี้การเพิ่มหรือลบโดเมนและ mailbox ไม่ต้อง activate ซ้ำ",
+          uiText("Activation installs packages, writes configuration and opens ports on the host. Subsequent domain and mailbox changes apply automatically."),
         ),
         h(
           "dl",
           { class: "key-values" },
-          h("dt", {}, "Hostname"),
+          h("dt", {}, uiText("Hostname")),
           h("dd", {}, mail.hostname),
-          h("dt", {}, "Domains"),
+          h("dt", {}, uiText("Domains")),
           h("dd", {}, mail.domains.map((x) => x.domain).join(", ")),
-          h("dt", {}, "Delivery"),
+          h("dt", {}, uiText("Delivery")),
           h("dd", {}, deliveryLabel(mail.outboundMode)),
-          mail.configure && h("dt", {}, "Status"),
+          mail.configure && h("dt", {}, uiText("Status")),
           mail.configure &&
             h(
               "dd",
               {},
-              badge("Configured", "success"),
+              badge(uiText("Configured"), "success"),
               " ",
               when(mail.configure.at),
               mail.configure.detail && h("small", {}, " · ", mail.configure.detail),
@@ -465,40 +472,40 @@ export async function wizard(ctx) {
           "div",
           { class: "actions" },
           badge(
-            installed ? "Packages ready" : "Packages required",
+            installed ? uiText("Packages ready") : uiText("Packages required"),
             installed ? "success" : "neutral",
           ),
           !installed &&
             button(
-              "Install mail packages",
+              uiText("Install mail packages"),
               async () => {
                 if (
                   await ctx.confirm(
-                    "ติดตั้ง Mail packages?",
-                    "ติดตั้ง Postfix, Dovecot และ OpenDKIM บนโฮสต์นี้",
-                    "Install",
+                    uiText("Install mail packages?"),
+                    uiText("Install Postfix, Dovecot and OpenDKIM on this host."),
+                    uiText("Install"),
                   )
                 )
                   await act("activate", "/api/tools/mail/install", { confirm: true });
               },
               "primary",
             ),
-          button("Verify installed packages", async () =>
+          button(uiText("Verify installed packages"), async () =>
             act("activate", "/api/tools/mail/manual-verify", { confirm: true }),
           ),
         ),
         button(
-          configured ? "Apply configuration again" : "Activate mail service",
+          configured ? uiText("Apply configuration again") : uiText("Activate mail service"),
           async () => {
             if (
               await ctx.confirm(
-                "Activate mail service?",
-                `ใช้ ${mail.hostname} และ ${mail.domains.length} domains ระบบจะเขียน config และเปิด service บน host`,
-                "Activate",
+                uiText("Activate mail service?"),
+                uiText("Write configuration and start the mail service for {0} with {1} domains?", mail.hostname, mail.domains.length),
+                uiText("Activate"),
               )
             ) {
               await act("activate", "/api/mail/configure", { confirm: true });
-              ctx.toast("ตั้งค่า Mail service แล้ว");
+              ctx.toast(uiText("Mail service configured"));
             }
           },
           "primary",
@@ -508,7 +515,7 @@ export async function wizard(ctx) {
 
     mailbox() {
       const mail = data.mail;
-      const pass = field("Mailbox password", "password", {
+      const pass = field(uiText("Mailbox password"), "password", {
         type: "password",
         required: true,
         minLength: 12,
@@ -519,20 +526,20 @@ export async function wizard(ctx) {
           async (v) => {
             clean(f);
             await act("mailbox", "/api/mail/mailboxes", v);
-            ctx.toast("สร้าง mailbox แล้ว");
+            ctx.toast(uiText("Mailbox created"));
           },
           h(
             "div",
             { class: "form-columns" },
-            field("Local part", "localPart", { required: true, placeholder: "hello" }),
-            field("Domain", "domain", {
+            field(uiText("Local part"), "localPart", { required: true, placeholder: "hello" }),
+            field(uiText("Domain"), "domain", {
               choices: mail.domains.map((x) => x.domain),
               required: true,
             }),
           ),
-          field("Display name", "displayName"),
+          field(uiText("Display name"), "displayName"),
           pass,
-          submit("Create mailbox"),
+          h("div", { class: "actions spread" }, mailboxPasswordGenerator(pass), submit(uiText("Create mailbox"))),
         ),
       );
       return h(
@@ -541,7 +548,7 @@ export async function wizard(ctx) {
         h(
           "p",
           { class: "muted" },
-          "สร้าง mailbox สำหรับ IMAP/SMTP รหัสผ่านจะไม่แสดงค่าเดิมอีก",
+          uiText("Create an IMAP/SMTP mailbox. The password is hidden after saving."),
         ),
         ...mail.mailboxes.map((m) =>
           h(
@@ -554,13 +561,13 @@ export async function wizard(ctx) {
               h("small", {}, m.displayName || ""),
             ),
             button(
-              "Delete",
+              uiText("Delete"),
               async () => {
                 if (
                   await ctx.confirm(
-                    "ลบ mailbox?",
-                    `${m.localPart}@${m.domain} จะใช้งานไม่ได้`,
-                    "Delete",
+                    uiText("Delete mailbox?"),
+                    uiText("{0}@{1} will lose access.", m.localPart, m.domain),
+                    uiText("Delete"),
                   )
                 )
                   await act("mailbox", "/api/mail/mailboxes/" + m.id, {}, "delete");
@@ -584,7 +591,7 @@ export async function wizard(ctx) {
         if (!last) return;
         lastTest.append(
           panel(
-            "Last test",
+            uiText("Last test"),
             `${last.from} → ${last.to}`,
             h(
               "div",
@@ -599,27 +606,27 @@ export async function wizard(ctx) {
       renderArrival = () => {
         status.hidden = arrival.status === "idle";
         const parts = {
-          sending: [badge("Sending…", "pending")],
+          sending: [badge(uiText("Sending…"), "pending")],
           waiting: [
-            badge("Waiting for it to arrive…", "pending"),
-            h("small", {}, `Checking ${arrival.address} every few seconds, up to 30 seconds.`),
+            badge(uiText("Waiting for it to arrive…"), "pending"),
+            h("small", {}, uiText("Checking {0} every few seconds, up to 30 seconds.", arrival.address)),
           ],
           arrived: [
-            badge("Arrived in Inbox", "success"),
+            badge(uiText("Arrived in Inbox"), "success"),
             h("small", {}, `${arrival.address} · ${arrival.detail}`),
           ],
           spam: [
-            badge("Arrived in Spam", "warn"),
+            badge(uiText("Arrived in Spam"), "warn"),
             h("small", {}, arrival.detail),
           ],
-          failed: [badge("Did not arrive", "danger"), h("p", {}, arrival.detail)],
+          failed: [badge(uiText("Did not arrive"), "danger"), h("p", {}, arrival.detail)],
         }[arrival.status];
         status.replaceChildren(...(parts || []));
       };
       renderArrival();
 
       const mailboxes = mail.mailboxes;
-      const pick = field("Mailbox", "selfMailbox", {
+      const pick = field(uiText("Mailbox"), "selfMailbox", {
         choices: mailboxes.map((m) => [m.id, m.localPart + "@" + m.domain]),
       });
       pick.hidden = mailboxes.length < 2;
@@ -641,12 +648,12 @@ export async function wizard(ctx) {
           await ctx.api.post(`/api/mail/mailboxes/${box.id}/send`, {
             to: address,
             subject: token,
-            text: "This is a delivery test from Strckro mail setup. No reply is needed.",
+            text: uiText("This is a delivery test from Strckro mail setup. No reply is needed."),
           });
         } catch (error) {
           return finish(
             "failed",
-            `The mail server did not accept the message: ${error.message} Check the delivery mode and relay credentials, and that the mail service is running.`,
+            uiText("The mail server did not accept the message: {0} Check the delivery mode and relay credentials, and that the mail service is running.", error.message),
           );
         }
         arrival.status = "waiting";
@@ -664,10 +671,10 @@ export async function wizard(ctx) {
               );
               if ((page.messages || []).some((m) => m.subject === token)) {
                 if (folder === "INBOX")
-                  return finish("arrived", new Date().toLocaleTimeString("th-TH"));
+                  return finish("arrived", new Date().toLocaleTimeString(language));
                 return finish(
                   "spam",
-                  "Delivered, but filed as spam. Check the SPF, DKIM and DMARC records in DNS records.",
+                  uiText("Delivered, but filed as spam. Check the SPF, DKIM and DMARC records in DNS records."),
                 );
               }
             } catch (error) {
@@ -679,8 +686,8 @@ export async function wizard(ctx) {
         finish(
           "failed",
           lastError
-            ? `Could not read the mailbox: ${lastError}`
-            : `Nothing arrived within 30 seconds. Check that the MX record for ${box.domain} points to ${mail.hostname} (DNS records), that the mail service is running (Mail → Server), and look in Spam.`,
+            ? uiText("Could not read the mailbox: {0}", lastError)
+            : uiText("Nothing arrived within 30 seconds. Check that the MX record for {0} points to {1} (DNS records), that the mail service is running (Mail → Server), and look in Spam.", box.domain, mail.hostname),
         );
       };
 
@@ -690,30 +697,30 @@ export async function wizard(ctx) {
         h(
           "p",
           { class: "muted" },
-          "Sends a short message from the mailbox to itself, then waits up to 30 seconds for it to show up in the Inbox.",
+          uiText("Sends a short message from the mailbox to itself, then waits up to 30 seconds for it to show up in the Inbox."),
         ),
         pick,
         h(
           "div",
           { class: "actions" },
-          button("Send test to myself", selfTest, "primary"),
-          link("Open Webmail ↗", mailHref({ box: (mailboxes[0] || {}).id }), "btn", { target: "_blank", rel: "noopener" }),
+          button(uiText("Send test to myself"), selfTest, "primary"),
+          link(uiText("Open Webmail ↗"), mailHref({ box: (mailboxes[0] || {}).id }), "btn", { target: "_blank", rel: "noopener" }),
         ),
         status,
         h("hr", { class: "divider" }),
-        h("h3", {}, "Send to another address"),
+        h("h3", {}, uiText("Send to another address")),
         h(
           "p",
           { class: "notice" },
-          "การทดสอบนี้ส่งอีเมลจริงไปยังผู้รับที่ระบุ ใช้อีเมลของคุณเองเพื่อตรวจการรับส่ง",
+          uiText("This sends a real message. Use an address you control to verify delivery."),
         ),
         form(
           async (v) => {
             if (
               !(await ctx.confirm(
-                "ส่งอีเมลทดสอบ?",
-                `ส่งจาก mailbox ที่เลือกถึง ${v.to}`,
-                "ส่งอีเมลทดสอบ",
+                uiText("Send test message?"),
+                uiText("Send from the selected mailbox to {0}", v.to),
+                uiText("Send test message"),
               ))
             )
               return;
@@ -731,18 +738,18 @@ export async function wizard(ctx) {
               throw error;
             }
             await refresh({ rebuild: "test" });
-            ctx.toast(result.test?.detail || "ส่งคำขอทดสอบแล้ว");
+            ctx.toast(result.test?.detail || uiText("Test request submitted"));
           },
-          field("Send from", "mailboxId", {
+          field(uiText("Send from"), "mailboxId", {
             choices: mailboxes.map((m) => [m.id, m.localPart + "@" + m.domain]),
             required: true,
           }),
-          field("Send to", "to", {
+          field(uiText("Send to"), "to", {
             type: "email",
             required: true,
             placeholder: "you@example.com",
           }),
-          submit("Send test email"),
+          submit(uiText("Send test email")),
         ),
         lastTest,
       );
@@ -754,15 +761,15 @@ export async function wizard(ctx) {
   const note = h(
     "small",
     {},
-    "ขั้น activate เปลี่ยนแปลง host จริง ส่วน DNS records เป็นหน้าที่ของผู้ให้บริการ DNS ระบบตรวจให้แต่ไม่แก้ให้",
+    uiText("Activation changes the host. Publish DNS records with your provider. Strckro checks those records."),
   );
   const trackSlot = h("span", { class: "setup-track" });
   const summary = h(
     "section",
-    { class: "setup-summary", "aria-label": "Mail setup status" },
+    { class: "setup-summary", "aria-label": uiText("Mail setup status") },
     trackSlot,
     h("div", { class: "setup-count" }, stateText, note),
-    button("Re-check all", recheckAll, "secondary", { "data-action": "recheck-all" }),
+    button(uiText("Re-check all"), recheckAll, "secondary", { "data-action": "recheck-all" }),
   );
   function paintSummary(state) {
     stateText.textContent = `${state.ready} of ${state.total} ready`;
@@ -798,8 +805,8 @@ export async function wizard(ctx) {
       icon("chevron"),
     );
     const check = checks[def.id]
-      ? button("Check again", () => checkRow(def.id), "secondary small", {
-          "aria-label": `Check again: ${checks[def.id].label}`,
+      ? button(uiText("Check again"), () => checkRow(def.id), "secondary small", {
+          "aria-label": uiText("Check again: {0}", checks[def.id].label),
         })
       : null;
     const el = h(
@@ -814,9 +821,9 @@ export async function wizard(ctx) {
 
   ctx.root.replaceChildren(
     heading(
-      "Configure mail",
-      "ตั้งแต่ตรวจพอร์ตจนถึง mailbox แรก ทุกขั้นที่บันทึกแล้วกลับมาทำต่อได้",
-      link("Mail", "/mail", "btn secondary"),
+      uiText("Configure mail (Beta)"),
+      uiText("From port checks to your first mailbox, you can resume any saved step."),
+      link(uiText("Mail"), "/mail", "btn secondary"),
     ),
     summary,
     list,

@@ -19,7 +19,7 @@ export function callHostHelper(socketPath, request) {
     // legitimately outlive the normal short helper budget.
     const timeoutMs = request?.operation === 'activate-project'
       ? 900_000
-      : request?.operation === 'install-tool'
+      : request?.operation === 'install-tool' || request?.operation === 'tunnel-apply'
         ? 540_000
         : ['configure-mail', 'sync-project-domains'].includes(request?.operation)
           ? 240_000

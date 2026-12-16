@@ -2,3 +2,9 @@ data/
 node_modules/
 .git/
 coverage/
+dist/
+release-out/
+.claude/
+docs/knowledge-local/
+docs/strckro-v2-plan.md
+.env

@@ -1,3 +1,4 @@
+import { language, uiText } from "../../core/i18n.js";
 // Pure rules of the Mail workspace: no DOM, so they run in tests as they do in the browser.
 
 export function mailStepAvailable(step, mail) {
@@ -11,11 +12,11 @@ export function mailStepAvailable(step, mail) {
 
 export const DNS_KINDS = ["mx", "spf", "dkim", "dmarc"];
 const DNS_STATUS = {
-  verified: ["ถูกต้อง", "success"],
-  pending: ["รอตรวจ", "neutral"],
-  not_found: ["ยังไม่พบ", "warn"],
-  mismatch: ["ค่าไม่ตรง", "warn"],
-  error: ["ตรวจไม่ได้", "danger"],
+  verified: [uiText("Verified"), "success"],
+  pending: [uiText("Pending"), "neutral"],
+  not_found: [uiText("Missing"), "warn"],
+  mismatch: [uiText("Mismatch"), "warn"],
+  error: [uiText("Check unavailable"), "danger"],
 };
 export function dnsStatus(record) {
   const [label, tone] = DNS_STATUS[record?.status] || DNS_STATUS.pending;
@@ -26,9 +27,9 @@ export function domainHealth(entry) {
   const states = DNS_KINDS.map((kind) => entry.dns?.[kind]?.status || "pending");
   const verified = states.filter((state) => state === "verified").length;
   if (verified === DNS_KINDS.length)
-    return { id: "ready", label: "DNS ครบ", tone: "success", verified };
+    return { id: "ready", label: uiText("DNS complete"), tone: "success", verified };
   if (states.every((state) => state === "pending"))
-    return { id: "pending", label: "รอตรวจ DNS", tone: "pending", verified };
+    return { id: "pending", label: uiText("DNS check pending"), tone: "pending", verified };
   return {
     id: "incomplete",
     label: `DNS ${verified}/${DNS_KINDS.length}`,
@@ -54,7 +55,7 @@ const FOLDERS = {
   Junk: ["Spam", "alert"],
   Trash: ["Trash", "trash"],
 };
-export const folderLabel = (id) => FOLDERS[id]?.[0] || id;
+export const folderLabel = (id) => FOLDERS[id] ? uiText(FOLDERS[id][0]) : id;
 export const folderIcon = (id) => FOLDERS[id]?.[1] || "folder";
 // In folders of mail the owner wrote, the other party is the recipient.
 export const folderShowsRecipients = (id) => id === "Sent" || id === "Drafts";
@@ -67,6 +68,7 @@ export function mailLocation(input) {
   const offset = Number.parseInt(url.searchParams.get("offset") || "0", 10);
   return {
     view: VIEWS.includes(view) ? view : "inbox",
+    ...(url.searchParams.get("account") === "1" ? { account: true } : {}),
     box: url.searchParams.get("box") || "",
     folder: url.searchParams.get("folder") || "INBOX",
     offset: Number.isInteger(offset) && offset > 0 ? offset : 0,
@@ -77,6 +79,7 @@ export function mailHref(location = {}) {
   const params = new URLSearchParams();
   if (VIEWS.includes(location.view)) params.set("view", location.view);
   else {
+    if (location.account) params.set("account", "1");
     if (location.box) params.set("box", location.box);
     if (location.folder && location.folder !== "INBOX")
       params.set("folder", location.folder);
@@ -89,7 +92,7 @@ export function mailHref(location = {}) {
 }
 
 export const personLabel = (person) =>
-  person?.name || person?.address || "(ไม่ทราบผู้ส่ง)";
+  person?.name || person?.address || uiText("(unknown sender)");
 export function initials(person) {
   const source = (person?.name || person?.address || "?").trim();
   const words = source.split(/[\s._@-]+/).filter(Boolean);
@@ -99,7 +102,7 @@ export function initials(person) {
       : [...source].slice(0, 2).join("");
   return letters.toUpperCase();
 }
-export function formatMailDate(value, now = new Date(), locale = "th-TH") {
+export function formatMailDate(value, now = new Date(), locale = language) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return "";
   if (date.toDateString() === now.toDateString())
@@ -111,7 +114,7 @@ export function formatMailDate(value, now = new Date(), locale = "th-TH") {
       : { day: "numeric", month: "short", year: "numeric" },
   );
 }
-export const formatMailDateLong = (value, locale = "th-TH") => {
+export const formatMailDateLong = (value, locale = language) => {
   const date = new Date(value);
   return !value || Number.isNaN(date.getTime())
     ? ""
@@ -158,11 +161,11 @@ export function replyDraft(message, self, mode = "reply", folder = "INBOX") {
         "",
         "",
         "---------- Forwarded message ----------",
-        `From: ${addressLine([message.from])}`,
-        `Date: ${when}`,
-        `Subject: ${message.subject || ""}`,
-        `To: ${addressLine(message.to)}`,
-        message.cc?.length ? `Cc: ${addressLine(message.cc)}` : null,
+        uiText("From: {0}", addressLine([message.from])),
+        uiText("Date: {0}", when),
+        uiText("Subject: {0}", message.subject || ""),
+        uiText("To: {0}", addressLine(message.to)),
+        message.cc?.length ? uiText("Cc: {0}", addressLine(message.cc)) : null,
         "",
         message.text || "",
       ]
@@ -191,7 +194,7 @@ export function replyDraft(message, self, mode = "reply", folder = "INBOX") {
     to: to.join(", "),
     cc: cc.join(", "),
     subject: prefixed("Re:", /^(re|ตอบกลับ):/i, message.subject),
-    text: `\n\nเมื่อ ${when} ${personLabel(message.from)} เขียนว่า:\n${quote(message.text)}`,
+    text: uiText("\n\nOn {0}, {1} wrote:\n{2}", when, personLabel(message.from), quote(message.text)),
     inReplyTo: message.messageId || null,
     references: [...(message.references || []), message.messageId].filter(Boolean),
     answered: { folder, id: message.id },
@@ -199,7 +202,7 @@ export function replyDraft(message, self, mode = "reply", folder = "INBOX") {
 }
 
 export function hasRemoteContent(html) {
-  return /(?:src|background|poster)\s*=\s*["']?\s*https?:|url\(\s*["']?\s*https?:/i.test(
+  return /(?:\b(?:src|srcset|background|poster)\s*=\s*["']?\s*|url\(\s*["']?\s*)(?:https?:)?\/\//i.test(
     String(html || ""),
   );
 }
@@ -210,7 +213,18 @@ export function hasRemoteContent(html) {
  */
 export function mailHtmlDocument(html, { images = false } = {}) {
   const policy = `default-src 'none'; style-src 'unsafe-inline'; img-src data:${images ? " https:" : ""}; font-src data:`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><meta name="color-scheme" content="light"><style>html{background:#fff;color:#1c211e;font:14px/1.6 system-ui,-apple-system,"Segoe UI","Leelawadee UI","Noto Sans Thai",sans-serif;overflow-wrap:anywhere}body{margin:18px 20px}img{max-width:100%;height:auto}table{max-width:100%}a{color:#1a56c4}blockquote{margin:0 0 0 .6em;padding-left:.9em;border-left:2px solid #cfd4d0;color:#4b544e}pre{white-space:pre-wrap}</style></head><body>${String(html || "")}</body></html>`;
+  // The CSP blocks the requests; hide the browser's broken-image placeholders.
+  const blockedImages = images ? "" : 'img[src]:not([src^="data:" i]), img[srcset]:not([src], [srcset^="data:" i]) { display: none !important }';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><meta name="color-scheme" content="light"><style>
+    html { background: #fff; color: #1c211e; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Leelawadee UI", "Noto Sans Thai", sans-serif; overflow-wrap: anywhere }
+    body { margin: clamp(12px, 3vw, 24px) }
+    img { max-width: 100%; height: auto }
+    table { max-width: 100% }
+    a { color: #1a56c4 }
+    blockquote { margin: 0 0 0 .6em; padding-left: .9em; border-left: 2px solid #cfd4d0; color: #4b544e }
+    pre { white-space: pre-wrap }
+    ${blockedImages}
+  </style></head><body>${String(html || "")}</body></html>`;
 }
 
 // Text split into plain pieces and http(s) links, for a message without HTML.
@@ -229,27 +243,24 @@ export function linkify(text) {
   return parts;
 }
 
-const PASSWORD_ALPHABET =
-  "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789-_";
+const PASSWORD_GROUPS = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "-_"];
 export function generatePassword(length = 20, random = globalThis.crypto) {
-  const bytes = random.getRandomValues(new Uint8Array(length * 2));
-  let password = "";
-  for (const byte of bytes) {
-    // Reject the bytes that would favour the first letters of the alphabet.
-    if (byte >= 256 - (256 % PASSWORD_ALPHABET.length)) continue;
-    password += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length];
-    if (password.length === length) break;
-  }
-  return password.padEnd(length, "x");
+  const byte = new Uint8Array(1);
+  const choose = (alphabet) => {
+    do { random.getRandomValues(byte); } while (byte[0] >= 256 - (256 % alphabet.length));
+    return alphabet[byte[0] % alphabet.length];
+  };
+  const alphabet = PASSWORD_GROUPS.join("");
+  return Array.from({ length }, (_, index) => choose(PASSWORD_GROUPS[index] || alphabet)).join("");
 }
 
 // ---- Reader craft: filters, shortcuts and what to open after a delete. ----
 
 export const MAIL_FILTERS = [
-  ["all", "All"],
-  ["unread", "Unread"],
-  ["starred", "Starred"],
-  ["attachment", "Has attachment"],
+  ["all", uiText("All")],
+  ["unread", uiText("Unread")],
+  ["starred", uiText("Starred")],
+  ["attachment", uiText("Has attachment")],
 ];
 // Filters only look at the messages already loaded for the current page.
 export function filterMessages(messages, filter = "all") {
@@ -267,14 +278,14 @@ export function neighbourAfterRemoval(ids, id) {
 }
 
 export const MAIL_SHORTCUTS = [
-  ["j / k", "Next / previous message"],
-  ["r", "Reply"],
-  ["f", "Forward"],
-  ["c", "Compose"],
-  ["u", "Toggle unread"],
-  ["s", "Toggle star"],
-  ["# / Delete", "Delete"],
-  ["Esc", "Close message"],
+  ["j / k", uiText("Next / previous message")],
+  ["r", uiText("Reply")],
+  ["f", uiText("Forward")],
+  ["c", uiText("Compose")],
+  ["u", uiText("Toggle unread")],
+  ["s", uiText("Toggle star")],
+  ["# / Delete", uiText("Delete")],
+  ["Esc", uiText("Close message")],
 ];
 const SHORTCUT_KEYS = {
   j: "next",
@@ -312,10 +323,10 @@ export function groupDelivery(records) {
 }
 const DELIVERY_RANK = { sent: 0, deferred: 1, expired: 2, bounced: 3 };
 const DELIVERY_VIEW = {
-  sent: ["Delivered", "success", "delivered"],
-  deferred: ["Deferred", "warn", "deferred"],
-  bounced: ["Bounced", "danger", "bounced"],
-  expired: ["Expired", "danger", "expired"],
+  sent: [uiText("Delivered"), "success", "delivered"],
+  deferred: [uiText("Deferred"), "warn", "deferred"],
+  bounced: [uiText("Bounced"), "danger", "bounced"],
+  expired: [uiText("Expired"), "danger", "expired"],
 };
 export const deliveryStatusLabel = (status) => DELIVERY_VIEW[status]?.[0] || String(status || "");
 export const deliveryTone = (status) => DELIVERY_VIEW[status]?.[1] || "neutral";

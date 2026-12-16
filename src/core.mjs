@@ -92,6 +92,7 @@ export function createInitialState() {
     legacyOwnerId: null,
     databaseConnections: [],
     notificationHooks: [],
+    cloudflareTunnel: null,
     mail: initialMailState()
   };
 }
@@ -243,6 +244,7 @@ export class StateStore {
       cliDevices: JSON.parse(meta('cli_devices', '[]')),
       notificationHooks: JSON.parse(meta('notification_hooks', '[]')),
       mail: JSON.parse(meta('mail', 'null')),
+      cloudflareTunnel: JSON.parse(meta('cloudflare_tunnel', 'null')),
       owner: JSON.parse(meta('owner', 'null')),
       users: JSON.parse(meta('users', '[]')),
       organizations: JSON.parse(meta('organizations', '[]')),
@@ -285,7 +287,8 @@ function persistedSections(state) {
       metaRow('cli_tokens', JSON.stringify(state.cliTokens ?? [])),
       metaRow('cli_devices', JSON.stringify(state.cliDevices ?? [])),
       metaRow('notification_hooks', JSON.stringify(state.notificationHooks ?? [])),
-      metaRow('mail', JSON.stringify(state.mail ?? initialMailState()))
+      metaRow('mail', JSON.stringify(state.mail ?? initialMailState())),
+      metaRow('cloudflare_tunnel', JSON.stringify(state.cloudflareTunnel ?? null))
     ] }
   ];
 }
@@ -317,7 +320,7 @@ export function validateProject(input) {
     healthCheckPath: optionalText(input.healthCheckPath, 200) || '/'
   };
   if (!/^[a-z][a-z0-9-]{0,62}$/.test(project.slug)) throw new InputError('Project slug must use lowercase letters, digits, and hyphens.');
-  if (!isRepositoryUrl(project.repository)) throw new InputError('Repository URL must be HTTPS or SSH Git syntax.');
+  if (!parseRepositoryUrl(project.repository)) throw new InputError('Repository URL must be HTTPS or SSH Git syntax.');
   if (!/^[A-Za-z0-9._/-]{1,100}$/.test(project.branch) || project.branch.startsWith('-')) throw new InputError('Branch name is invalid.');
   if (project.port !== null && (!Number.isInteger(project.port) || project.port < 1024 || project.port > 65535)) throw new InputError('Port must be between 1024 and 65535.');
   if (!/^\/(?!\/)[^\s]*$/.test(project.healthCheckPath)) throw new InputError('Health-check path must start with one slash.');
@@ -407,7 +410,7 @@ export function validateGoPackage(value = '.') {
 
 export function validateGitBranchRequest(input) {
   const repository = requiredText(input.repository, 'Repository URL', 500);
-  if (!isRepositoryUrl(repository)) throw new InputError('Repository URL must be HTTPS or SSH Git syntax.');
+  if (!parseRepositoryUrl(repository)) throw new InputError('Repository URL must be HTTPS or SSH Git syntax.');
   const protocol = repositoryProtocol(repository);
   const credentialId = optionalText(input.credentialId, 64);
   if (protocol === 'https' && credentialId && !/^[a-f0-9-]{36}$/i.test(credentialId)) throw new InputError('Credential selection is invalid.');
@@ -557,8 +560,25 @@ function validateComposeFile(value) {
   return file;
 }
 
-function isRepositoryUrl(value) {
-  return /^https:\/\/[^\s]+\.git(?:$|[?#])/.test(value) || /^git@[a-z0-9.-]+:[^\s]+\.git$/i.test(value);
+const defaultGitHosts = ['github.com', 'gitlab.com', 'bitbucket.org'];
+
+function parseRepositoryUrl(repository) {
+  if (typeof repository !== 'string' || /[\s\\]/.test(repository)) return null;
+  const ssh = /^git@([a-z0-9][a-z0-9.-]*):([^\s]+\.git)$/i.exec(repository);
+  if (ssh) return { protocol: 'ssh', repository, host: ssh[1].toLowerCase() };
+  if (!/^https:\/\//i.test(repository)) return null;
+  let url;
+  try { url = new URL(repository); } catch { return null; }
+  if (url.username || url.password || url.search || url.hash || !url.pathname.endsWith('.git')) return null;
+  return { protocol: 'https', repository: url.href, host: url.host };
+}
+
+export function repositoryEndpoint(repository, extraHosts = process.env.STRCKRO_GIT_ALLOWED_HOSTS ?? '') {
+  const endpoint = parseRepositoryUrl(repository);
+  if (!endpoint) throw new InputError('Use a plain HTTPS or SSH Git repository URL.');
+  const hosts = [...defaultGitHosts, ...extraHosts.toLowerCase().split(',').map(value => value.trim())];
+  if (!hosts.includes(endpoint.host)) throw new InputError('Git host is not approved. Ask the host owner to configure STRCKRO_GIT_ALLOWED_HOSTS.');
+  return endpoint;
 }
 
 function inferLegacyCredentialHost(credentialId, projects = []) {

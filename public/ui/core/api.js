@@ -1,3 +1,4 @@
+import { uiText } from "./i18n.js";
 export function createApi({
   fetcher = globalThis.fetch,
   now = Date.now,
@@ -31,10 +32,10 @@ export function createApi({
       });
       const data = await response
         .json()
-        .catch(() => ({ error: "รูปแบบข้อมูลจาก server ไม่ถูกต้อง" }));
+        .catch(() => ({ error: uiText("Invalid response from the server") }));
       if (!response.ok) {
         const error = Object.assign(
-          new Error(data.error || `Request failed (${response.status})`),
+          new Error((data.error && uiText(data.error)) || uiText("Request failed ({0})", response.status)),
           { status: response.status },
         );
         if (

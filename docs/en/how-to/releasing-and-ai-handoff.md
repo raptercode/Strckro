@@ -121,7 +121,7 @@ Do not hand-edit the signed manifest.
 Write human-readable release notes to a file outside the checkout, then:
 
 ```powershell
-gh release create "v$version" "$releaseDir\strckro-$version.tar.gz" "$releaseDir\strckro-$version.tar.gz.sha256" "$releaseDir\stable.json" --repo raptercode/Strckro --title "Dashboard Portal v$version" --notes-file "$releaseDir\release-notes.md" --verify-tag
+gh release create "v$version" "$releaseDir\strckro-$version.tar.gz" "$releaseDir\strckro-$version.tar.gz.sha256" "$releaseDir\stable.json" "$releaseDir\install.sh" "$releaseDir\install.sh.sha256" --repo raptercode/Strckro --title "Dashboard Portal v$version" --notes-file "$releaseDir\release-notes.md" --verify-tag
 gh release view "v$version" --repo raptercode/Strckro
 ```
 

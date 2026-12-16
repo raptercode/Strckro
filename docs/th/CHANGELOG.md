@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Database console แยกตามองค์กร: Master แชร์การเชื่อมต่อให้องค์กร แล้วสมาชิกใช้งานด้วย permission ใหม่ `database.read` หรือ `database.write` Console ตรวจทุกคำสั่งขณะพิมพ์ว่าเป็นคำสั่งอ่านหรือเขียน ปฏิเสธคำสั่งเขียนของสมาชิกที่มีสิทธิ์อ่านอย่างเดียว ให้ยืนยันก่อนรันคำสั่งเขียน และรันคำสั่งอ่านของ SQL ใน transaction แบบ read-only เพิ่มปุ่มเริ่มต้น (ดูรายชื่อตาราง เปิดดูตาราง) คำสั่งล่าสุด และคัดลอกเป็น CSV ดู [access control](how-to/access-control.md#database-console) ยังไม่ได้ทดสอบกับ PostgreSQL, MySQL, MongoDB หรือ Redis จริง
+- เผยแพร่ Portal และเว็บแอปผ่าน Cloudflare Tunnel จาก **โครงสร้างพื้นฐาน → Cloudflare Tunnel** ด้วย Cloudflare API token และใช้ `strckro.sh --tunnel` ติดตั้งบนเครื่องที่ไม่มี public IP ได้ ดู [คู่มือ](how-to/cloudflare-tunnel.md) และ ADR 0036 ยังไม่ได้ตรวจกับบัญชี Cloudflare หรือเครื่องจริง
+
 ## 1.4.0 — 2026-12-01
 
 - เปิดแอปในแท็บใหม่พร้อมเมนูของแอป ออกใบรับรองแยกตามโดเมนและรองรับ ACME challenge ที่ส่งต่อไป HTTPS บนโดเมนเดิม ผู้ดูแลปรับ timeout ขนาดคำขอ buffering และการบีบอัดของ Nginx ได้รายแอป

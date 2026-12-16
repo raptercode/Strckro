@@ -40,7 +40,7 @@ test('worker contracts reserve no port, require process health and reject HTTP-o
 test('Node and Bun worker candidate preparation builds without executing start or HTTP preflight', async t => {
   const root = await mkdtemp(join(tmpdir(), 'portal-worker-prep-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const module = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
+  const module = await readFile(new URL('../src/candidate-runtime.mjs', import.meta.url), 'utf8');
   const functionSource = module.match(/async function prepareNativeRelease\([^]*?\n\}/)[0];
   const vault = new SecretVault(Buffer.alloc(32, 7).toString('base64'));
   for (const runtime of ['node', 'bun']) {

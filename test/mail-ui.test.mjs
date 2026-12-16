@@ -53,7 +53,7 @@ test("domain DNS is reported as health and re-checked by itself, never as a gate
   const ready = { dns: { mx: record("verified"), spf: record("verified"), dkim: record("verified"), dmarc: record("verified") } };
   const fresh = { dns: { mx: { status: "pending" }, spf: { status: "pending" }, dkim: { status: "pending" }, dmarc: { status: "pending" } } };
   const partial = { dns: { mx: record("verified"), spf: record("not_found"), dkim: record("mismatch"), dmarc: record("error") } };
-  assert.deepEqual(domainHealth(ready), { id: "ready", label: "DNS ครบ", tone: "success", verified: 4 });
+  assert.deepEqual(domainHealth(ready), { id: "ready", label: "DNS complete", tone: "success", verified: 4 });
   assert.equal(domainHealth(fresh).id, "pending");
   assert.deepEqual([domainHealth(partial).id, domainHealth(partial).label], ["incomplete", "DNS 1/4"]);
   assert.equal(domainHealth({}).id, "pending");
@@ -259,10 +259,10 @@ test("mail management labels every delivery reason category and formats queue ag
   const { REASON_CATEGORIES } = await import("../scripts/mail-delivery-log.mjs");
   for (const category of REASON_CATEGORIES) assert.notEqual(reasonLabel(category), category, category);
   assert.equal(queueAge(null), "—");
-  assert.equal(queueAge(45), "45 วินาที");
-  assert.equal(queueAge(600), "10 นาที");
-  assert.equal(queueAge(7200), "2 ชั่วโมง");
-  assert.equal(queueAge(3 * 86400), "3 วัน");
+  assert.equal(queueAge(45), "45 seconds");
+  assert.equal(queueAge(600), "10 minutes");
+  assert.equal(queueAge(7200), "2 hours");
+  assert.equal(queueAge(3 * 86400), "3 days");
 });
 
 test("sent mail delivery: grouping by Message-ID and the worst state", async () => {

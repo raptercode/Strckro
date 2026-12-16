@@ -8,7 +8,7 @@ import { mountProjectStorage, storageStatus, validateStoragePath } from './proje
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, chown, copyFile, cp, lchown, lstat, mkdir, open, readFile, readdir, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { createDecipheriv, createHash, X509Certificate } from 'node:crypto';
+import { createDecipheriv, createHash, randomUUID, X509Certificate } from 'node:crypto';
 import { DatabaseSync } from './sqlite.mjs';
 import { nodeBin, nodeMajorForProject, nodeRuntimeEnvironment } from './node-versions.mjs';
 import { readNodePackageManager, assertPnpmAvailable, pnpmServiceStart, PNPM_PATH, PNPM_VERSION } from './node-package-manager.mjs';
@@ -17,8 +17,9 @@ import { parseWorkerServiceState, assertWorkerStable } from './worker-health.mjs
 import { prepareWorkerActivation } from './worker-activation.mjs';
 import { updateStoredPassword } from './password-config.mjs';
 import { buildEdgeEvaluation, probeLoopbackHttp, probeLoopbackTls, publicEdgeResult, renderAdvancedNginx, renderUnmatchedNginx, preserveManagedTlsForChallenge, UNMATCHED_TLS_DIR } from './nginx-edge.mjs';
+import { CLOUDFLARED, TUNNEL_PORTAL_TARGET, TUNNEL_SERVICE, TUNNEL_SITE_NAME, TUNNEL_USER, nginxDropIn, renderTunnelSite, tmpfilesConfig, tunnelUnit, validTunnelToken, validateTunnelRoutes } from './tunnel-host.mjs';
 import { resolvePublicDomainAddresses } from './domain-dns.mjs';
-import { MAIL_CONFIG_MARKER, MAIL_CONFIG_VERSION, MAIL_SENDER_LOGINS_MAP, MAIL_SUBMISSION_USERS_FILE, MailRequestError, assertOnlyFields, boundedInteger, buildMailPortPlan, renderDkimTables, renderDovecotConfiguration, renderMap, renderOpenDkimConfiguration, renderPostfixMain, renderPostfixMaster, renderSenderLoginMap, replacePasswdHash, submissionLogin, validDovecotHash, validateMailProjectSlug, validateMailboxPassword } from './mail-host-config.mjs';
+import { MAIL_CONFIG_MARKER, MAIL_CONFIG_VERSION, MAIL_SENDER_LOGINS_MAP, MAIL_SUBMISSION_POLICY_MAP, MAIL_SUBMISSION_USERS_FILE, MailRequestError, assertOnlyFields, boundedInteger, buildMailPortPlan, renderDkimTables, renderDovecotConfiguration, renderMap, renderOpenDkimConfiguration, renderPostfixMain, renderPostfixMaster, renderSenderLoginMap, replacePasswdHash, submissionLogin, validDovecotHash, validateMailProjectSlug, validateMailboxPassword } from './mail-host-config.mjs';
 import { DELIVERY_HOURS_DEFAULT, DELIVERY_HOURS_MAX, DELIVERY_LIMIT_DEFAULT, DELIVERY_LIMIT_MAX, DELIVERY_LOG_LINES_MAX, createDeliveryCollector, createQueueSummary } from './mail-delivery-log.mjs';
 import { MAIL_MESSAGE_MAX_BYTES, MaildirError, appendMailMessage, deleteMailMessage, flagMailMessage, listMailFolders, listMailMessages, moveMailMessage, readMailMessage } from './maildir-store.mjs';
 
@@ -54,6 +55,18 @@ const MAIL_CERTIFICATE = '/etc/letsencrypt/live/hostmgr-mail';
 const MAIL_SPOOL_ROOT = '/var/lib/dashboard-portal/mail-outbox';
 const PORTAL_USER = 'dashboardportal';
 const MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
+const TUNNEL_ROOT = '/etc/hostmgr/tunnel';
+const TUNNEL_ENVIRONMENT = `${TUNNEL_ROOT}/token.env`;
+const TUNNEL_ROUTES = `${TUNNEL_ROOT}/routes.json`;
+const TUNNEL_SITE = `${NGINX_AVAILABLE}/${TUNNEL_SITE_NAME}`;
+const TUNNEL_SITE_ENABLED = `${NGINX_ENABLED}/${TUNNEL_SITE_NAME}`;
+const TUNNEL_UNIT_FILE = `/etc/systemd/system/${TUNNEL_SERVICE}`;
+const TUNNEL_TMPFILES = '/etc/tmpfiles.d/strckro-tunnel.conf';
+const TUNNEL_NGINX_DROP_IN = '/etc/systemd/system/nginx.service.d/strckro-tunnel.conf';
+const PORTAL_PROXY_SNIPPET = '/etc/nginx/snippets/strckro-proxy.conf';
+const PORTAL_LIMITS_CONF = '/etc/nginx/conf.d/strckro-limits.conf';
+const CLOUDFLARE_KEYRING = '/usr/share/keyrings/cloudflare-main.gpg';
+const CLOUDFLARE_APT_LIST = '/etc/apt/sources.list.d/cloudflared.list';
 // A very large storage folder must not keep the helper busy: counting gives up and the Portal says so.
 const STORAGE_MEASURE_TIMEOUT_MS = 20_000;
 
@@ -103,13 +116,20 @@ function handleSocket(socket) {
 async function dispatch(request) {
   if (!request || typeof request !== 'object') throw new HelperError('Invalid helper request.');
   if (request.operation === 'install-tool') return installTool(request.tool);
-  if (request.operation === 'activate-project') return activateProject(request.slug, request.releaseId);
+  if (request.operation === 'activate-project') return thenTunnel(activateProject(request.slug, request.releaseId));
   if (request.operation === 'restart-project') return restartProject(request.slug, request.releaseId);
   if (request.operation === 'stop-project') return stopProject(request.slug);
   if (request.operation === 'start-project') return startProject(request.slug);
-  if (request.operation === 'sync-project-domains') return syncProjectDomains(request.slug, request.hosts, request.nginxDirectives);
+  if (request.operation === 'sync-project-domains') return thenTunnel(syncProjectDomains(request.slug, request.hosts, request.nginxDirectives));
   if (request.operation === 'remove-project-domains') return removeProjectDomains(request.slug);
-  if (request.operation === 'delete-project') return deleteProject(request.slug);
+  if (request.operation === 'delete-project') {
+    const result = await deleteProject(request.slug);
+    await dropTunnelRoutes(request.slug);
+    return result;
+  }
+  if (request.operation === 'tunnel-apply') return applyTunnel(request.routes, request.token);
+  if (request.operation === 'tunnel-remove') return removeTunnel();
+  if (request.operation === 'tunnel-status') return tunnelStatus();
   if (request.operation === 'set-admin-password') return setAdminPassword(request.password);
   if (request.operation === 'read-project-log') return readProjectLog(request.slug, request.lines);
   if (request.operation === 'project-runtime-status') return projectRuntimeStatus(request.slug);
@@ -117,6 +137,8 @@ async function dispatch(request) {
   if (request.operation === 'inspect-project-edge') return inspectProjectEdge(request.slug, request.hostname);
   if (request.operation === 'mail-port-readiness') return mailPortReadiness();
   if (request.operation === 'configure-mail') return configureMail();
+  if (request.operation === 'authenticate-mailbox') return authenticateMailbox(request);
+  if (request.operation === 'sync-mail-submission-policy') return syncMailSubmissionPolicy();
   if (request.operation === 'create-mailbox') return createMailbox(request.domain, request.localPart, request.password);
   if (request.operation === 'delete-mailbox') return deleteMailbox(request.domain, request.localPart);
   if (request.operation === 'remove-mail-domain') return removeMailDomain(request.domain, request.force === true);
@@ -379,6 +401,56 @@ async function configureMail() {
   return { inbound: plan.inbound, externalReachability: plan.externalReachability, notice: certificateNotice, configVersion: MAIL_CONFIG_VERSION };
 }
 
+async function authenticateMailbox(request) {
+  assertOnlyFields(request, ['operation', 'domain', 'localPart', 'password']);
+  await assertMailInstallation();
+  const address = `${validateMailLocalPart(request.localPart)}@${validateMailDomain(request.domain)}`;
+  const password = request.password;
+  if (typeof password !== 'string' || !password.length || password.length > 128 || /[\r\n\0]/.test(password)) {
+    return { authenticated: false };
+  }
+  try {
+    await run('/usr/bin/doveadm', ['auth', 'test', '-x', 'service=imap', address], {
+      input: `${password}\n`, timeout: 10_000, failure: 'Mailbox authentication unavailable.'
+    });
+    return { authenticated: true };
+  } catch (error) {
+    if (error.commandOutput?.includes(' auth failed')) return { authenticated: false };
+    throw new HelperError('Mailbox authentication unavailable.');
+  }
+}
+
+let submissionPolicyWrite = Promise.resolve();
+function writeMailSubmissionPolicy() {
+  const write = async () => {
+    const { mailboxes } = await readManagedMailState();
+    const entries = mailboxes.filter((item) => item.sendEnabled === false)
+      .map((item) => `${item.localPart}@${item.domain} REJECT Sending is disabled for this mailbox`);
+    // Build the hash database beside its final path and replace it atomically.
+    const temporary = `${MAIL_SUBMISSION_POLICY_MAP}.${randomUUID()}`;
+    try {
+      await writeFile(temporary, renderMap(entries), { mode: 0o644 });
+      await rebuildPostfixMap(temporary);
+      await rename(`${temporary}.db`, `${MAIL_SUBMISSION_POLICY_MAP}.db`);
+      await rename(temporary, MAIL_SUBMISSION_POLICY_MAP);
+    } finally {
+      await rm(temporary, { force: true });
+      await rm(`${temporary}.db`, { force: true });
+    }
+  };
+  submissionPolicyWrite = submissionPolicyWrite.then(write, write);
+  return submissionPolicyWrite;
+}
+
+async function syncMailSubmissionPolicy() {
+  await assertMailInstallation();
+  const master = await readFile('/etc/postfix/master.cf', 'utf8');
+  if (!master.includes(MAIL_CONFIG_MARKER)) throw new HelperError('Apply the mail configuration again before changing mailbox policy.');
+  await writeMailSubmissionPolicy();
+  await run('/usr/bin/systemctl', ['reload', 'postfix'], { failure: 'Postfix could not reload the mailbox policy.' });
+  return {};
+}
+
 async function createMailbox(domain, localPart, password) {
   await assertMailInstallation();
   const mail = await readManagedMailState();
@@ -405,6 +477,7 @@ async function createMailbox(domain, localPart, password) {
   await chmod(MAIL_USERS, 0o640);
   await addMailboxMap(address);
   await writeSenderLoginMap(mail);
+  await writeMailSubmissionPolicy();
   const home = join(domainRoot, safeLocalPart);
   await mkdir(join(home, 'Maildir'), { recursive: true, mode: 0o750 });
   await chown(home, vmail.uid, vmail.gid);
@@ -759,6 +832,7 @@ async function writeMailMaps(mail) {
   const logins = new Set((mail.submissionCredentials ?? []).map((item) => item.login));
   await writeDovecotFile(MAIL_SUBMISSION_USERS, renderMap((await readTextOrEmpty(MAIL_SUBMISSION_USERS)).split('\n').filter((line) => line && logins.has(line.split(':', 1)[0]))));
   await writeSenderLoginMap(mail);
+  await writeMailSubmissionPolicy();
 }
 
 async function preserveUsersFor(mailboxes) {
@@ -954,6 +1028,157 @@ async function deleteProject(slug) {
   await run('/usr/sbin/userdel', [identity.user]).catch(() => {});
   await clearPasswordLock();
   return { slug };
+}
+
+// The connector token arrives only when the tunnel is created; later calls change routes alone.
+async function applyTunnel(routes, token) {
+  let next;
+  try { next = validateTunnelRoutes(routes); }
+  catch (error) { throw new HelperError(error.message); }
+  if (token !== undefined && !validTunnelToken(token)) throw new HelperError('The tunnel token is invalid.');
+  if (token === undefined && !await exists(TUNNEL_ENVIRONMENT)) throw new HelperError('No tunnel is configured on this host.');
+  const sites = tunnelSites(next, { strict: true });
+  await ensureUnmatchedNginx();
+  await prepareTunnelHost();
+  await writeTunnelSite(sites);
+  await mkdir(TUNNEL_ROOT, { recursive: true, mode: 0o700 });
+  await writeFile(TUNNEL_ROUTES, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+  if (token !== undefined) {
+    // Restart only for a new token: the request may itself be arriving through this connector.
+    const environment = `TUNNEL_TOKEN=${token}\n`;
+    const changed = await readTextOrEmpty(TUNNEL_ENVIRONMENT) !== environment;
+    await writeFile(TUNNEL_ENVIRONMENT, environment, { mode: 0o600 });
+    await chmod(TUNNEL_ENVIRONMENT, 0o600);
+    await writeFile(TUNNEL_UNIT_FILE, tunnelUnit(TUNNEL_ENVIRONMENT), { mode: 0o644 });
+    await run('/usr/bin/systemctl', ['daemon-reload']);
+    await run('/usr/bin/systemctl', ['enable', TUNNEL_SERVICE]);
+    await run('/usr/bin/systemctl', [changed ? 'restart' : 'start', TUNNEL_SERVICE], { failure: 'The Cloudflare Tunnel connector could not be started.' });
+  }
+  return tunnelStatus();
+}
+
+async function prepareTunnelHost() {
+  if (!await exists(CLOUDFLARED)) await installCloudflared();
+  const known = await run('/usr/bin/id', ['-u', TUNNEL_USER]).then(() => true, () => false);
+  if (!known) await run('/usr/sbin/useradd', ['--system', '--user-group', '--no-create-home', '--shell', '/usr/sbin/nologin', TUNNEL_USER]);
+  await writeFile(TUNNEL_TMPFILES, tmpfilesConfig(), { mode: 0o644 });
+  await run('/usr/bin/systemd-tmpfiles', ['--create', TUNNEL_TMPFILES]);
+  await mkdir(TUNNEL_NGINX_DROP_IN.slice(0, TUNNEL_NGINX_DROP_IN.lastIndexOf('/')), { recursive: true, mode: 0o755 });
+  await writeFile(TUNNEL_NGINX_DROP_IN, nginxDropIn(), { mode: 0o644 });
+  await run('/usr/bin/systemctl', ['daemon-reload']);
+}
+
+async function installCloudflared() {
+  const response = await fetch('https://pkg.cloudflare.com/cloudflare-main.gpg', { signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  if (!response?.ok) throw new HelperError('The Cloudflare package key could not be downloaded.');
+  await mkdir('/usr/share/keyrings', { recursive: true, mode: 0o755 });
+  await writeFile(CLOUDFLARE_KEYRING, Buffer.from(await response.arrayBuffer()), { mode: 0o644 });
+  await writeFile(CLOUDFLARE_APT_LIST, `deb [signed-by=${CLOUDFLARE_KEYRING}] https://pkg.cloudflare.com/cloudflared any main\n`, { mode: 0o644 });
+  const env = { ...process.env, DEBIAN_FRONTEND: 'noninteractive' };
+  await run('/usr/bin/apt-get', ['update'], { timeout: 180_000, env, failure: 'The cloudflared package list could not be read.' });
+  await run('/usr/bin/apt-get', ['install', '-y', '--no-install-recommends', 'cloudflared'], { timeout: 300_000, env, failure: 'cloudflared installation failed.' });
+}
+
+// Ports and Nginx settings come from the Portal's database, never from the request.
+function tunnelSites(routes, { strict = false } = {}) {
+  return routes.flatMap((route) => {
+    if (route.target === TUNNEL_PORTAL_TARGET) return [{ hostname: route.hostname, portal: true }];
+    const project = readProject(route.target);
+    if (!project || project.serviceType === 'worker' || !Number.isInteger(project.port) || project.port < 1024 || project.port > 65535) {
+      if (strict) throw new HelperError(`Project ${route.target} has no web port for the tunnel.`);
+      return [];
+    }
+    let directives;
+    try { directives = renderAdvancedNginx(project.nginxDirectives ?? ''); }
+    catch (error) { throw new HelperError(error.message); }
+    return [{ hostname: route.hostname, port: project.port, directives }];
+  });
+}
+
+async function writeTunnelSite(sites) {
+  if (sites.some((site) => site.portal)) {
+    const config = await readTextOrEmpty(CONFIG_PATH);
+    const port = Number(config.match(/^PORT=(\d{2,5})$/m)?.[1] ?? 3000);
+    for (const site of sites) if (site.portal) site.port = port;
+  }
+  await assertDomainsAreAvailableForTunnel(sites.map((site) => site.hostname));
+  const snapshot = await snapshotNginx(TUNNEL_SITE, TUNNEL_SITE_ENABLED);
+  try {
+    await writeNginx(TUNNEL_SITE, TUNNEL_SITE_ENABLED, renderTunnelSite(sites, {
+      proxySnippet: await exists(PORTAL_PROXY_SNIPPET) ? PORTAL_PROXY_SNIPPET : null,
+      limits: await exists(PORTAL_LIMITS_CONF)
+    }));
+    await testAndReloadNginx();
+  } catch (error) {
+    await restoreNginx(TUNNEL_SITE, TUNNEL_SITE_ENABLED, snapshot);
+    throw error;
+  }
+}
+
+// A hostname that a site of the operator's own already serves stays theirs; Portal-managed files may share it.
+async function assertDomainsAreAvailableForTunnel(hosts) {
+  const configuration = await run('/usr/sbin/nginx', ['-T']);
+  let file = null;
+  for (const line of configuration.split('\n')) {
+    const marker = line.match(/^# configuration file (.+):$/);
+    if (marker) { file = marker[1]; continue; }
+    const names = line.match(/^\s*server_name\s+([^;]+);/);
+    if (!names || /\/(?:hostmgr-[a-z0-9-]+\.conf|dashboard-portal|strckro-tunnel\.conf)$/.test(file ?? '')) continue;
+    if (names[1].trim().split(/\s+/).some((name) => hosts.includes(name))) throw new HelperError('A requested domain is already owned by an external Nginx configuration.');
+  }
+}
+
+async function readTunnelRoutes() {
+  const content = await readTextOrEmpty(TUNNEL_ROUTES);
+  if (!content) return null;
+  try { return validateTunnelRoutes(JSON.parse(content)); }
+  catch { throw new HelperError('The tunnel route list on this host could not be read.'); }
+}
+
+// A deployment or domain change can move a project's port or Nginx settings.
+async function thenTunnel(work) {
+  const result = await work;
+  await refreshTunnelSite();
+  return result;
+}
+
+// A tunnel problem must not fail a deployment; the Portal's tunnel screen reports and repairs it.
+async function refreshTunnelSite() {
+  try {
+    const routes = await readTunnelRoutes();
+    if (routes) await writeTunnelSite(tunnelSites(routes));
+  } catch (error) { console.error('tunnel site refresh failed', error.message); }
+}
+
+async function dropTunnelRoutes(slug) {
+  try {
+    const routes = await readTunnelRoutes();
+    if (!routes?.some((route) => route.target === slug)) return;
+    const next = routes.filter((route) => route.target !== slug);
+    await writeFile(TUNNEL_ROUTES, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    await writeTunnelSite(tunnelSites(next));
+  } catch (error) { console.error('tunnel route cleanup failed', error.message); }
+}
+
+async function removeTunnel() {
+  await run('/usr/bin/systemctl', ['disable', '--now', TUNNEL_SERVICE]).catch(() => {});
+  await rm(TUNNEL_UNIT_FILE, { force: true });
+  await run('/usr/bin/systemctl', ['daemon-reload']);
+  await rm(TUNNEL_SITE_ENABLED, { force: true });
+  await rm(TUNNEL_SITE, { force: true });
+  await testAndReloadNginx();
+  await rm(TUNNEL_ROOT, { recursive: true, force: true });
+  await rm(TUNNEL_NGINX_DROP_IN, { force: true });
+  await run('/usr/bin/systemctl', ['daemon-reload']);
+  return { configured: false, installed: await exists(CLOUDFLARED), active: false };
+}
+
+async function tunnelStatus() {
+  return {
+    configured: await exists(TUNNEL_ENVIRONMENT),
+    installed: await exists(CLOUDFLARED),
+    active: await run('/usr/bin/systemctl', ['is-active', TUNNEL_SERVICE]).then((value) => value === 'active', () => false)
+  };
 }
 
 async function loadProject(slug) {
@@ -1395,7 +1620,7 @@ async function assertDomainsAreAvailable(hosts, site, enabled) {
     const marker = line.match(/^# configuration file (.+):$/);
     if (marker) { file = marker[1]; continue; }
     const names = line.match(/^\s*server_name\s+([^;]+);/);
-    if (!names || file === site || file === enabled) continue;
+    if (!names || file === site || file === enabled || file?.endsWith(`/${TUNNEL_SITE_NAME}`)) continue;
     const claimed = names[1].trim().split(/\s+/);
     if (claimed.some((name) => hosts.includes(name))) throw new HelperError('A requested domain is already owned by an external Nginx configuration.');
   }

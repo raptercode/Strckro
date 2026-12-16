@@ -2,19 +2,20 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { InputError } from './core.mjs';
+import { InputError, repositoryEndpoint } from './core.mjs';
 
 const execute = promisify(execFile);
 
 // A credential may authenticate only to the original HTTPS authority. Git's
 // default initial redirect and inherited URL rewrites must not forward it.
-export async function prepareGitCredentials({ repository, credential, vault, scratchRoot, environment = process.env }) {
+export async function prepareGitCredentials({ repository, credential, vault, scratchRoot, environment = process.env, allowedHosts = environment.STRCKRO_GIT_ALLOWED_HOSTS }) {
   let url;
   if (credential) {
     try { url = new URL(repository); } catch { throw new InputError('Invalid authenticated repository URL.'); }
     if (url.protocol !== 'https:' || url.username || url.password || url.hostname.toLowerCase() !== credential.host) throw new InputError('Credential does not match a plain HTTPS repository URL.');
     if (!vault) throw new InputError('Credential vault is not configured.');
   }
+  const endpoint = repositoryEndpoint(repository, allowedHosts);
   const directory = await mkdtemp(join(scratchRoot, '.git-auth-'));
   const cleanup = () => rm(directory, { recursive: true, force: true });
   try {
@@ -38,8 +39,8 @@ export async function prepareGitCredentials({ repository, credential, vault, scr
     }
     await writeFile(askpass, script, { mode: 0o700 });
     const args = ['-c', 'credential.helper=', '-c', 'credential.useHttpPath=false', '-c', 'http.followRedirects=false', '-c', 'http.extraHeader=', '-c', `core.hooksPath=${directory}`];
-    if (credential) args.push('-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always');
-    return { env, args, cwd: directory, repository: url?.href ?? repository, cleanup };
+    args.push('-c', 'protocol.allow=never', '-c', `protocol.${endpoint.protocol}.allow=always`, '-c', 'submodule.recurse=false', '-c', 'fetch.recurseSubmodules=false');
+    return { env, args, cwd: directory, repository: endpoint.repository, cleanup };
   } catch (error) {
     await cleanup();
     throw error;
@@ -54,6 +55,6 @@ export async function assertSafeGitRepositoryConfig(repositoryDirectory, authent
   for (let index = 0; index + 1 < fields.length; index += 2) {
     if (!['local', 'worktree'].includes(fields[index])) continue;
     const key = fields[index + 1];
-    if (/^(?:url\.|http\.|credential\.|filter\.|core\.(?:askpass|hookspath|sshcommand)$|remote\..*\.(?:proxy|uploadpack|vcs)$)/i.test(key)) throw new InputError('Repository contains local Git transport overrides. Remove them before syncing with a saved credential.');
+    if (/^(?:url\.|http\.|credential\.|filter\.|core\.(?:askpass|hookspath|sshcommand)$|remote\..*\.(?:proxy|uploadpack|vcs)$)/i.test(key)) throw new InputError('Repository contains local Git transport overrides. Remove them before syncing.');
   }
 }

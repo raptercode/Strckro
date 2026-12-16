@@ -10,6 +10,7 @@ DOMAIN=''
 EMAIL=''
 PORTAL_NODE_MAJOR=''
 NO_UI=false
+TUNNEL_MODE=false
 UI_PUBLIC=false
 UI_PORT='8787'
 for arg in "$@"; do
@@ -18,9 +19,10 @@ for arg in "$@"; do
     --email=*) EMAIL="${arg#*=}" ;;
     --node-major=*) PORTAL_NODE_MAJOR="${arg#*=}" ;;
     --no-ui) NO_UI=true ;;
+    --tunnel) TUNNEL_MODE=true; NO_UI=true ;;
     --ui-public) UI_PUBLIC=true ;;
     --ui-port=*) UI_PORT="${arg#*=}" ;;
-    *) echo 'Usage: sudo ./strckro.sh [--domain=portal.example.com --email=admin@example.com] [--node-major=20|22|24|26] [--no-ui] [--ui-public] [--ui-port=8787]' >&2
+    *) echo 'Usage: sudo ./strckro.sh [--domain=portal.example.com --email=admin@example.com] [--node-major=20|22|24|26] [--no-ui] [--ui-public] [--ui-port=8787] [--tunnel]' >&2
        echo 'Without --domain and --email a temporary Setup UI web page collects them (--no-ui requires both flags).' >&2
        exit 64 ;;
   esac
@@ -29,6 +31,9 @@ done
 # The Setup UI is the default when neither --domain nor --email is given; --no-ui keeps the flags-only path.
 UI_MODE=false
 if [[ -z "$DOMAIN" && -z "$EMAIL" && "$NO_UI" != true ]]; then UI_MODE=true; fi
+# A host without a public address reaches the internet only through Cloudflare Tunnel: no Portal
+# site on ports 80/443 and no Portal certificate. Updates keep the choice made at install.
+if grep -qx 'HOSTMGR_TUNNEL_INSTALL=true' /etc/dashboard-portal/dashboard-portal.env 2>/dev/null; then TUNNEL_MODE=true; fi
 
 APP_USER='dashboardportal'
 APP_ROOT='/opt/dashboard-portal'
@@ -289,7 +294,7 @@ if [[ -z "$PORTAL_NODE_MAJOR" ]]; then
   PORTAL_NODE_MAJOR="${PORTAL_NODE_MAJOR:-24}"
 fi
 [[ "$PORTAL_NODE_MAJOR" =~ ^(20|22|24|26)$ ]] || die 'Portal Node.js major must be 20, 22, 24 or 26.'
-[[ -f package.json && -f package-lock.json && -d src && -d public && -f scripts/hostmgr-deploy-helper.mjs && -f scripts/sqlite.mjs && -f scripts/node-versions.mjs && -f scripts/maintenance-lock.mjs && -f scripts/worker-health.mjs && -f scripts/worker-activation.mjs && -f scripts/mail-host-config.mjs && -f scripts/maildir-store.mjs && -f scripts/mail-delivery-log.mjs && -f scripts/nginx-edge.mjs && -f scripts/domain-dns.mjs && -f scripts/nginx-realip.mjs && -f scripts/password-config.mjs && -f scripts/strckro-update.mjs && -f scripts/software-update.mjs && -f scripts/setup-ui.mjs && -f "$UPDATE_PUBLIC_KEY_SOURCE" ]] || die 'Run this script from an extracted Strckro release directory.'
+[[ -f package.json && -f package-lock.json && -d src && -d public && -f scripts/hostmgr-deploy-helper.mjs && -f scripts/sqlite.mjs && -f scripts/node-versions.mjs && -f scripts/maintenance-lock.mjs && -f scripts/worker-health.mjs && -f scripts/worker-activation.mjs && -f scripts/mail-host-config.mjs && -f scripts/maildir-store.mjs && -f scripts/mail-delivery-log.mjs && -f scripts/nginx-edge.mjs && -f scripts/domain-dns.mjs && -f scripts/nginx-realip.mjs && -f scripts/tunnel-host.mjs && -f scripts/password-config.mjs && -f scripts/strckro-update.mjs && -f scripts/software-update.mjs && -f scripts/setup-ui.mjs && -f "$UPDATE_PUBLIC_KEY_SOURCE" ]] || die 'Run this script from an extracted Strckro release directory.'
 source /etc/os-release
 case "${ID:-}:${VERSION_ID:-}" in
   ubuntu:22.04|ubuntu:24.04|ubuntu:25.04|debian:12|debian:13) ;;
@@ -311,7 +316,7 @@ fi
 # DNS must already exist before Certbot starts. This proves only name
 # resolution; firewall and inbound routing are checked by the ACME challenge.
 # (The Setup UI checks DNS in its own form and the installer it starts repeats this check.)
-if [[ "$UI_MODE" != true ]]; then
+if [[ "$UI_MODE" != true && "$TUNNEL_MODE" != true ]]; then
   mapfile -t DNS_ADDRESSES < <(getent ahosts "$DOMAIN" | awk '{print $1}' | sort -u)
   (( ${#DNS_ADDRESSES[@]} > 0 )) || die "DNS for $DOMAIN does not resolve on this host. Create its A/AAAA record and wait for propagation."
   printf 'DNS preflight: %s resolves to %s\n' "$DOMAIN" "${DNS_ADDRESSES[*]}"
@@ -567,6 +572,7 @@ install -m 0750 -o root -g root "$APP_ROOT/scripts/mail-delivery-log.mjs" "$HELP
 install -m 0750 -o root -g root "$APP_ROOT/scripts/nginx-edge.mjs" "$HELPER_ROOT/nginx-edge.mjs"
 install -m 0644 -o root -g root "$APP_ROOT/scripts/domain-dns.mjs" "$HELPER_ROOT/domain-dns.mjs"
 install -m 0644 -o root -g root "$APP_ROOT/scripts/nginx-realip.mjs" "$HELPER_ROOT/nginx-realip.mjs"
+install -m 0644 -o root -g root "$APP_ROOT/scripts/tunnel-host.mjs" "$HELPER_ROOT/tunnel-host.mjs"
 install -m 0750 -o root -g root "$APP_ROOT/scripts/password-config.mjs" "$PASSWORD_SCRIPT"
 install -m 0750 -o root -g root "$APP_ROOT/scripts/strckro-update.mjs" "$UPDATE_SCRIPT"
 install -m 0644 -o root -g root "$APP_ROOT/scripts/software-update.mjs" "$UPDATE_LIBRARY"
@@ -627,6 +633,7 @@ EOF
 fi
 set_config_value HOSTMGR_ACME_EMAIL "$EMAIL" "$CONFIG_ROOT/dashboard-portal.env"
 set_config_value HOSTMGR_PORTAL_DOMAIN "$DOMAIN" "$CONFIG_ROOT/dashboard-portal.env"
+if [[ "$TUNNEL_MODE" == true ]]; then set_config_value HOSTMGR_TUNNEL_INSTALL true "$CONFIG_ROOT/dashboard-portal.env"; fi
 set_config_value HOSTMGR_DEPLOY_HELPER_SOCKET "$HELPER_SOCKET" "$CONFIG_ROOT/dashboard-portal.env"
 set_config_value HOSTMGR_DATABASE_PATH "$DATA_ROOT/state.sqlite" "$CONFIG_ROOT/dashboard-portal.env"
 set_config_value HOSTMGR_NODE_MAJOR "$PORTAL_NODE_MAJOR" "$CONFIG_ROOT/dashboard-portal.env"
@@ -770,6 +777,7 @@ EOF
 chown root:root "$NGINX_SITE"
 chmod 0644 "$NGINX_SITE"
 ln -sfn "$NGINX_SITE" "$NGINX_ENABLED"
+if [[ "$TUNNEL_MODE" == true ]]; then rm -f -- "$NGINX_ENABLED" "$NGINX_SITE"; fi
 # ssl_reject_handshake needs Nginx 1.19.4; Ubuntu 22.04 ships 1.18. There the TLS catch-all
 # answers with a throwaway self-signed certificate and closes the connection (444) instead.
 # The certificate's presence is also how the Portal helper renders the same catch-all later.
@@ -883,9 +891,13 @@ curl --fail --silent --show-error "http://127.0.0.1:${PORT}/api/health" >/dev/nu
 systemctl reload nginx
 
 step tls
-certbot_with_lock_retry --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" --redirect --hsts
+if [[ "$TUNNEL_MODE" != true ]]; then
+  certbot_with_lock_retry --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" --redirect --hsts
+fi
 step verify
-curl --fail --silent --show-error --max-time 15 "https://${DOMAIN}/api/health" >/dev/null || die 'HTTPS health check failed after certificate issuance.'
+if [[ "$TUNNEL_MODE" != true ]]; then
+  curl --fail --silent --show-error --max-time 15 "https://${DOMAIN}/api/health" >/dev/null || die 'HTTPS health check failed after certificate issuance.'
+fi
 
 # Only now, with the new release serving over HTTPS, is it safe to drop runtimes it replaced.
 prune_node_runtimes || echo 'WARNING: old Node.js runtimes could not be reviewed for removal.' >&2
@@ -893,7 +905,13 @@ prune_node_runtimes || echo 'WARNING: old Node.js runtimes could not be reviewed
 ROLLBACK_ARMED=false
 cleanup
 trap - EXIT ERR INT TERM
-echo "Installed securely at https://${DOMAIN}"
+if [[ "$TUNNEL_MODE" == true ]]; then
+  echo "Installed for Cloudflare Tunnel. The Portal listens on this host only."
+  echo "From your computer: ssh -L ${PORT}:127.0.0.1:${PORT} <user>@<this host>, open http://localhost:${PORT},"
+  echo "then connect Cloudflare Tunnel and publish ${DOMAIN} to the Portal."
+else
+  echo "Installed securely at https://${DOMAIN}"
+fi
 echo "Configuration: ${CONFIG_ROOT}/dashboard-portal.env (root:${APP_USER}, 0640)"
 echo "Rollback snapshots: ${BACKUP_ROOT}"
 echo "Next: sudo strckro --help  (update, configure-update, --reset-pwd)"

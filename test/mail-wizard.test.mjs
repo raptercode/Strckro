@@ -188,6 +188,9 @@ test('mail wizard API walks hostname → domain → dns → mode → install →
   // Configure must be blocked until the mail packages are installed.
   const blocked = await fetch(`${base}/api/mail/configure`, { method: 'POST', headers, body: JSON.stringify({ confirm: true }) });
   assert.equal(blocked.status, 400);
+  await post('/api/tools/mail/install', { confirm: true }, 400);
+  await post('/api/mail/opt-in', { confirm: false }, 400);
+  await post('/api/mail/opt-in', { confirm: true });
   await post('/api/tools/mail/install', { confirm: true });
   const configured = await post('/api/mail/configure', { confirm: true });
   assert.equal(configured.mail.configure.status, 'configured');

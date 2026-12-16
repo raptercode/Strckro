@@ -124,6 +124,12 @@ On Windows, use Git Bash for the shell-script syntax check. Local unit and API t
 | Shared terminology | [Glossary](knowledge/glossary.md) |
 | Tests and signed releases | [Testing](../th/how-to/testing.md) · [Release guide](how-to/releasing-and-ai-handoff.md) |
 
+## Mailbox sign-in
+
+Open `/webmail?account=1` and sign in with the full mailbox address and its password. Each session can access only its own mailbox. A Master can use **Mail → Mailboxes** to set **Mailbox policy**, reset a password, or generate and copy a password when creating a mailbox.
+
+Read-only accounts can open messages and download attachments in Webmail. They cannot change messages or send through Webmail or authenticated SMTP submission. Existing mailboxes can send until a Master changes their policy. After upgrading an existing mail server, use **Mail → Server → Apply configuration again** before setting an account's policy.
+
 ## License
 
 The project code is available under the **[MIT License](../../LICENSE)**. Dependencies and [runtime logos](../../public/ui/runtime-logos/SOURCES.md) remain subject to their respective owners' licenses and rights.

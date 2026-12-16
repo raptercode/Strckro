@@ -26,10 +26,10 @@ test('upload merges matching keys without removing other values and retains a fi
 });
 
 test('invalid uploads, duplicate keys, binary input and oversized UTF-8 fail without including values in errors', () => {
-  assert.throws(() => parseEnvironmentDocument('KEY=first\nKEY=second'), /บรรทัด 2/);
+  assert.throws(() => parseEnvironmentDocument('KEY=first\nKEY=second'), /Line 2/);
   assert.throws(() => parseEnvironmentDocument('TOKEN=one\nprivate-value-without-key'), (error) => !error.message.includes('private-value'));
-  assert.throws(() => parseEnvironmentDocument('KEY=abc\0'), /บรรทัด 1/);
+  assert.throws(() => parseEnvironmentDocument('KEY=abc\0'), /Line 1/);
   assert.throws(() => parseEnvironmentDocument('KEY=' + 'ก'.repeat(ENVIRONMENT_MAX_BYTES / 2)), /128 KB/);
-  assert.throws(() => mergeEnvironmentDocument('KEEP=yes', '# empty'), /ไม่มี/);
-  assert.throws(() => updateEnvironmentDocument('', [{ key: 'KEY', value: '1' }, { key: 'KEY', value: '2' }]), /ซ้ำ/);
+  assert.throws(() => mergeEnvironmentDocument('KEEP=yes', '# empty'), /no environment variables/);
+  assert.throws(() => updateEnvironmentDocument('', [{ key: 'KEY', value: '1' }, { key: 'KEY', value: '2' }]), /unique/);
 });

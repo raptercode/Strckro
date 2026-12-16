@@ -21,10 +21,20 @@ Master สร้างองค์กรใน Members แล้วเชิญ�
 | `credentials.use` / `credentials.create` / `credentials.update` / `credentials.delete` | ใช้ / เพิ่ม / แก้ / ลบ credential ในองค์กร |
 | `webhooks.manage` | จัดการ hook และ monitoring token |
 | `audit.read` | อ่าน audit ขององค์กร |
+| `database.read` | รันคำสั่งอ่านใน console ของฐานข้อมูลที่แชร์ให้องค์กร |
+| `database.write` | รันคำสั่งที่แก้ไขข้อมูลใน console นั้น (รวมสิทธิ์อ่าน) |
 
 Viewer อ่าน project/logs/audit; Operator เพิ่ม sync/deploy/rollback; Maintainer ได้ grants ทั้งหมดขององค์กร รวม ENV และ credentials แต่ไม่ได้สิทธิ์ host หรือสมาชิก การใช้งานต้องมี project visibility ร่วมกับ permission ของ action นั้น การแก้ config ผ่าน sync ต้องมี `project.configure` เพิ่ม; แก้ domain ต้องมี `domains.manage` และเปิด auto deploy/hook ต้องมี `webhooks.manage` กับ `deploy.start` Monitoring token ต้องมี `logs.read`
 
-Global tools/metrics, Git identity, legacy global credentials, mail, database, Portal updates, สมาชิกและองค์กร เป็น Master-only
+Global tools/metrics, Git identity, legacy global credentials, mail, Portal updates, สมาชิกและองค์กร เป็น Master-only
+
+## Database console
+
+Master เป็นคนบันทึกการเชื่อมต่อฐานข้อมูล และแชร์แต่ละตัวให้องค์กรได้หนึ่งองค์กร (**โครงสร้างพื้นฐาน → ฐานข้อมูล → แชร์**) ตัวที่ไม่ได้แชร์ใช้ได้เฉพาะ Master สมาชิกเห็นและรันคำสั่งได้เฉพาะการเชื่อมต่อขององค์กรที่ให้ `database.read` หรือ `database.write` การบันทึก ทดสอบ แชร์ และลบการเชื่อมต่อยังเป็น Master-only
+
+Server ตรวจทุกคำสั่งก่อนรัน และ console แสดงผลตรวจขณะพิมพ์ คำสั่งที่พิสูจน์ไม่ได้ว่าเป็นคำสั่งอ่านจะนับเป็นคำสั่งเขียน สำหรับ SQL รวมถึง `WITH` ที่แก้ข้อมูล, `SELECT ... INTO`, `SELECT ... FOR UPDATE` และข้อความที่มี `;` ก่อนจบคำสั่ง คำสั่งอ่านของ SQL รันใน transaction แบบ read-only ฐานข้อมูลจึงปฏิเสธคำสั่งเขียนที่ตัวตรวจพลาด คำสั่งเขียนต้องมี `database.write` และต้องยืนยันก่อนรัน Audit บันทึกว่าใครรันคำสั่งอ่านหรือเขียนกับการเชื่อมต่อไหน และการถูกปฏิเสธ แต่ไม่เก็บตัวคำสั่ง
+
+Transaction แบบ read-only ไม่กัน function ของฐานข้อมูลที่มีผลข้างเคียงและ server ยอมให้รันในโหมด read-only ควรให้แต่ละการเชื่อมต่อใช้ user ของฐานข้อมูลที่จำกัดสิทธิ์เท่าที่องค์กรนั้นควรแตะได้
 
 ## Repository credentials ขององค์กร
 

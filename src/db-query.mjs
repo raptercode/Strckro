@@ -14,9 +14,15 @@ export const DATABASE_DRIVERS = Object.freeze({
   redis: Object.freeze({ install: 'redis', import: 'redis' })
 });
 
-const SQL_READ_PATTERN = /^\s*(select|show|explain|describe|desc|with)\b/i;
+const SQL_READ_STARTERS = new Set(['select', 'show', 'explain', 'describe', 'desc', 'with', 'table', 'values']);
+// Inside a statement that starts like a read, any of these still changes
+// data or takes a write lock: data-modifying CTEs, SELECT ... INTO,
+// SELECT ... FOR UPDATE, EXPLAIN ANALYZE <write>.
+const SQL_WRITE_KEYWORDS = /\b(insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|into)\b/i;
 const MONGO_READ_COMMANDS = new Set(['find', 'aggregate', 'count', 'distinct', 'listCollections', 'listIndexes', 'dbStats', 'collStats', 'ping', 'hello', 'buildInfo', 'serverStatus', 'explain', 'connectionStatus', 'getParameter']);
-const REDIS_READ_COMMANDS = new Set(['GET', 'MGET', 'GETRANGE', 'STRLEN', 'EXISTS', 'TYPE', 'TTL', 'PTTL', 'KEYS', 'SCAN', 'HSCAN', 'SSCAN', 'ZSCAN', 'HGET', 'HGETALL', 'HMGET', 'HKEYS', 'HVALS', 'HLEN', 'LLEN', 'LRANGE', 'LINDEX', 'LPOS', 'SMEMBERS', 'SCARD', 'SISMEMBER', 'SRANDMEMBER', 'ZRANGE', 'ZRANGEBYSCORE', 'ZCARD', 'ZSCORE', 'XRANGE', 'XREVRANGE', 'XLEN', 'BITCOUNT', 'INFO', 'PING', 'ECHO', 'TIME', 'DBSIZE', 'MEMORY', 'OBJECT', 'RANDOMKEY', 'DUMP', 'COMMAND'])
+const MONGO_WRITE_STAGES = new Set(['$out', '$merge']);
+const REDIS_READ_COMMANDS = new Set(['GET', 'MGET', 'GETRANGE', 'STRLEN', 'EXISTS', 'TYPE', 'TTL', 'PTTL', 'KEYS', 'SCAN', 'HSCAN', 'SSCAN', 'ZSCAN', 'HGET', 'HGETALL', 'HMGET', 'HKEYS', 'HVALS', 'HLEN', 'LLEN', 'LRANGE', 'LINDEX', 'LPOS', 'SMEMBERS', 'SCARD', 'SISMEMBER', 'SRANDMEMBER', 'ZRANGE', 'ZRANGEBYSCORE', 'ZCARD', 'ZSCORE', 'XRANGE', 'XREVRANGE', 'XLEN', 'BITCOUNT', 'INFO', 'PING', 'ECHO', 'TIME', 'DBSIZE', 'MEMORY', 'OBJECT', 'RANDOMKEY', 'DUMP', 'COMMAND']);
+const REDIS_MEMORY_READ = new Set(['USAGE', 'STATS', 'DOCTOR', 'HELP']);
 
 export async function loadDriver(provider, importer = (name) => import(name)) {
   const driver = DATABASE_DRIVERS[provider];
@@ -38,21 +44,99 @@ export async function driverAvailability(importer) {
 }
 
 /**
- * Best-effort read/write classification used as a guardrail for the default
- * read-only console mode. It is not a security boundary — the owner can
- * always enable writes — so imperfect edges (data-modifying CTEs, aggregate
- * $out) are acceptable.
+ * Blank out comments, string literals and quoted identifiers so the keyword
+ * check never reads user data as SQL. This is a convenience for an accurate
+ * answer, not the boundary: a read may hold no interior ";" at all (see
+ * classifyStatement) and runs in a read-only transaction.
  */
-export function statementIsReadOnly(provider, statement) {
-  if (provider === 'redis') return REDIS_READ_COMMANDS.has(parseRedisCommand(statement)[0]?.toUpperCase() ?? '');
-  if (provider === 'mongodb') {
-    try {
-      const command = JSON.parse(statement);
-      const first = command && typeof command === 'object' && !Array.isArray(command) ? Object.keys(command)[0] : null;
-      return Boolean(first && MONGO_READ_COMMANDS.has(first));
-    } catch { return false; }
+function sqlSkeleton(provider, statement) {
+  const text = String(statement ?? '');
+  const mysql = provider === 'mysql';
+  let out = '';
+  let index = 0;
+  const lineEnd = () => { const end = text.indexOf('\n', index); return end === -1 ? text.length : end; };
+  while (index < text.length) {
+    const char = text[index];
+    const next = text[index + 1];
+    if ((char === '-' && next === '-') || (mysql && char === '#')) {
+      index = lineEnd();
+      out += ' ';
+    } else if (char === '/' && next === '*') {
+      const end = text.indexOf('*/', index + 2);
+      index = end === -1 ? text.length : end + 2;
+      out += ' ';
+    } else if (char === "'" || char === '"' || (mysql && char === '`')) {
+      index += 1;
+      while (index < text.length) {
+        if (mysql && text[index] === '\\' && char !== '`') index += 2;
+        else if (text[index] === char && text[index + 1] === char) index += 2;
+        else if (text[index] === char) { index += 1; break; }
+        else index += 1;
+      }
+      out += ' x ';
+    } else if (!mysql && char === '$' && !/[A-Za-z0-9_$\u0080-\uffff]/.test(text[index - 1] ?? '')) {
+      const tag = text.slice(index).match(/^\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/)?.[0];
+      if (tag) {
+        const end = text.indexOf(tag, index + tag.length);
+        index = end === -1 ? text.length : end + tag.length;
+        out += ' x ';
+      } else { out += char; index += 1; }
+    } else { out += char; index += 1; }
   }
-  return SQL_READ_PATTERN.test(statement);
+  return out;
+}
+
+/**
+ * Says whether a statement only reads. The answer drives the permission
+ * check and the confirmation in the console. It is deliberately strict: a
+ * statement it cannot prove to be a read is a write, and that includes any
+ * SQL with a ";" before its end. The SQL read path also runs inside a
+ * read-only transaction, so the database itself refuses a write the keyword
+ * check missed.
+ *
+ * Returns { kind: 'read' | 'write' | 'empty' | 'invalid', keyword, statements }.
+ */
+export function classifyStatement(provider, statement) {
+  const text = typeof statement === 'string' ? statement.trim() : '';
+  if (!text) return { kind: 'empty', keyword: null, statements: 0 };
+  if (provider === 'redis') {
+    const parts = parseRedisCommand(text);
+    const command = (parts[0] ?? '').toUpperCase();
+    const read = REDIS_READ_COMMANDS.has(command) && (command !== 'MEMORY' || REDIS_MEMORY_READ.has((parts[1] ?? '').toUpperCase()));
+    return { kind: read ? 'read' : 'write', keyword: command || null, statements: 1 };
+  }
+  if (provider === 'mongodb') {
+    let command;
+    try { command = JSON.parse(text); } catch { return { kind: 'invalid', keyword: null, statements: 0 }; }
+    if (!command || typeof command !== 'object' || Array.isArray(command)) return { kind: 'invalid', keyword: null, statements: 0 };
+    const first = Object.keys(command)[0] ?? null;
+    if (!first || !MONGO_READ_COMMANDS.has(first)) return { kind: 'write', keyword: first, statements: 1 };
+    const stages = first === 'aggregate' ? command.pipeline : first === 'explain' ? command.explain?.pipeline : null;
+    const writeStage = Array.isArray(stages) && stages.flatMap((stage) => (stage && typeof stage === 'object' ? Object.keys(stage) : [])).find((key) => MONGO_WRITE_STAGES.has(key));
+    if (writeStage) return { kind: 'write', keyword: writeStage, statements: 1 };
+    if (first === 'explain' && command.explain && typeof command.explain === 'object') {
+      const inner = Object.keys(command.explain)[0];
+      if (inner && !MONGO_READ_COMMANDS.has(inner)) return { kind: 'write', keyword: inner, statements: 1 };
+    }
+    return { kind: 'read', keyword: first, statements: 1 };
+  }
+  // One statement per read, judged on the raw text: with no interior ";"
+  // nothing can follow the statement and end the read-only transaction,
+  // however the quoting above is read by the server.
+  const body = text.replace(/[;\s]+$/, '');
+  const count = body.split(';').length;
+  const skeleton = sqlSkeleton(provider, body).trim();
+  if (!skeleton) return { kind: 'empty', keyword: null, statements: 0 };
+  const starter = skeleton.match(/^\(*\s*([A-Za-z]+)/)?.[1]?.toLowerCase() ?? '';
+  if (!SQL_READ_STARTERS.has(starter)) return { kind: 'write', keyword: (starter || skeleton.slice(0, 12)).toUpperCase(), statements: count };
+  const keyword = skeleton.match(SQL_WRITE_KEYWORDS)?.[1];
+  if (keyword) return { kind: 'write', keyword: keyword.toUpperCase(), statements: count };
+  if (count > 1) return { kind: 'write', keyword: ';', statements: count };
+  return { kind: 'read', keyword: starter.toUpperCase(), statements: 1 };
+}
+
+export function statementIsReadOnly(provider, statement) {
+  return classifyStatement(provider, statement).kind === 'read';
 }
 
 export function parseRedisCommand(line) {
@@ -68,6 +152,7 @@ export async function runDatabaseQuery({ connection, secret = '', statement, all
   // Malformed Mongo input must surface as a syntax problem, not as the
   // read-only guard refusing an unclassifiable statement.
   if (connection.provider === 'mongodb') parseMongoCommand(text);
+  if (classifyStatement(connection.provider, text).kind === 'empty') throw new InputError('Provide a query to run.');
   if (!allowWrite && !statementIsReadOnly(connection.provider, text)) {
     throw new InputError('This looks like a write command. Enable "allow write commands" to run it.');
   }
@@ -77,13 +162,16 @@ export async function runDatabaseQuery({ connection, secret = '', statement, all
     throw new InputError(`The ${driver.install} driver is not installed. Run "npm install ${driver.install}" in the Portal directory, then restart the service.`);
   }
   const started = Date.now();
-  const result = await adapter(module, connection, secret, text);
-  return { provider: connection.provider, durationMs: Date.now() - started, ...result };
+  // A statement classified as a read always runs read-only, even when the
+  // caller may write: the write path is only for statements shown as writes.
+  const readOnly = statementIsReadOnly(connection.provider, text);
+  const result = await adapter(module, connection, secret, text, readOnly);
+  return { provider: connection.provider, durationMs: Date.now() - started, mode: readOnly ? 'read' : 'write', ...result };
 }
 
 const ADAPTERS = { postgresql: queryPostgres, mysql: queryMysql, mongodb: queryMongo, redis: queryRedis };
 
-async function queryPostgres(module, connection, secret, statement) {
+async function queryPostgres(module, connection, secret, statement, readOnly) {
   const { Client } = module.default ?? module;
   const client = new Client({
     host: connection.host,
@@ -98,6 +186,8 @@ async function queryPostgres(module, connection, secret, statement) {
   });
   await client.connect();
   try {
+    // The database, not the classifier, has the last word on a read.
+    if (readOnly) await client.query('BEGIN TRANSACTION READ ONLY');
     const outcome = await client.query({ text: statement, rowMode: 'array' });
     const result = Array.isArray(outcome) ? outcome[outcome.length - 1] : outcome;
     const allRows = result.rows ?? [];
@@ -112,7 +202,7 @@ async function queryPostgres(module, connection, secret, statement) {
   } finally { await client.end().catch(() => {}); }
 }
 
-async function queryMysql(module, connection, secret, statement) {
+async function queryMysql(module, connection, secret, statement, readOnly) {
   const mysql = module.default ?? module;
   const client = await mysql.createConnection({
     host: connection.host,
@@ -125,6 +215,7 @@ async function queryMysql(module, connection, secret, statement) {
     rowsAsArray: true
   });
   try {
+    if (readOnly) await client.query('START TRANSACTION READ ONLY');
     const [payload, fields] = await client.query({ sql: statement, timeout: QUERY_TIMEOUT_MS });
     if (Array.isArray(payload)) {
       return {

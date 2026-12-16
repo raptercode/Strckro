@@ -188,3 +188,7 @@ getent ahosts portal.example.com
 อย่าเปิด port 3100 สู่สาธารณะเพื่อข้ามปัญหา HTTPS เก็บ logs โดยปิดบัง secrets ก่อนส่งให้ผู้อื่น
 
 ผู้ดูแล repository ที่ต้องการสร้าง release: [Release guide](../../en/how-to/releasing-and-ai-handoff.md)
+
+## Git hosts
+
+Git clone, fetch และการค้นหา branch อนุญาต github.com, gitlab.com และ bitbucket.org โดยค่าเริ่มต้น หากใช้ Git ภายใน ให้เจ้าของโฮสต์เพิ่มชื่อ host ที่เชื่อถือพร้อมพอร์ต HTTPS ถ้าไม่ใช่ 443 ใน `STRCKRO_GIT_ALLOWED_HOSTS` ของ service โดยคั่นด้วยจุลภาค แล้วรีสตาร์ต dashboard ค่านี้มีผลกับโปรเจกต์เดิมเมื่อ sync ครั้งถัดไป

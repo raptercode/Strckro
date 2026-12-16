@@ -67,6 +67,12 @@ bash -n install.sh strckro.sh
 
 Windows ใช้ Git Bash Local tests ไม่แทน host acceptance ดู [testing](how-to/testing.md), [access control](how-to/access-control.md), [auto deploy](how-to/project-auto-deploy.md), [Go](how-to/go-projects.md), [Python](how-to/python-projects.md), [architecture](knowledge/context/architecture.md), [roadmap](knowledge/context/scope-and-roadmap.md), [ADR](knowledge/adr/README.md) และ [release guide](how-to/releasing-and-ai-handoff.md)
 
+## เข้าสู่ระบบรายกล่องเมล
+
+เปิด `/webmail?account=1` แล้วใช้ที่อยู่อีเมลเต็มและรหัสผ่านของกล่อง แต่ละบัญชีเปิดได้เฉพาะกล่องของตัวเอง ผู้ดูแลระบบระดับ Master ใช้ **Mail → Mailboxes** เพื่อแก้ **Mailbox policy** รีเซ็ตรหัสผ่าน หรือสุ่มและคัดลอกรหัสผ่านขณะสร้างกล่อง
+
+โหมดอ่านอย่างเดียวเปิดข้อความและดาวน์โหลดไฟล์แนบผ่าน Webmail ได้ แต่แก้ไขข้อความหรือส่งผ่าน Webmail และ SMTP แบบยืนยันตัวตนไม่ได้ กล่องเดิมส่งได้ตามสิทธิ์เดิมจนกว่าผู้ดูแลจะเปลี่ยนนโยบาย หลังอัปเกรดเซิร์ฟเวอร์เมลเดิม ให้กด **Mail → Server → Apply configuration again** ก่อนตั้งนโยบายรายกล่อง
+
 ## License
 
 Code ใช้ [MIT](../../LICENSE) Dependencies และ [runtime logos](../../public/ui/runtime-logos/SOURCES.md) ตามสิทธิ์เจ้าของเดิม

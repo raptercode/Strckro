@@ -427,35 +427,35 @@ test('the tab says what the state means, in words the owner can act on', () => {
   assert.deepEqual(storageSummary(undefined), { configured: false });
 
   const active = storageSummary({ ...base, state: 'active', deployed: true, exists: true, usage: { bytes: 48234496, items: 312, totalBytes: 53687091200, availableBytes: 31457280000 } });
-  assert.deepEqual({ tone: active.tone, label: active.label, uncounted: active.uncounted, simulated: active.simulated }, { tone: 'success', label: 'ใช้งานอยู่', uncounted: false, simulated: false });
-  assert.match(active.meaning, /ไฟล์ไม่หายเมื่อ deploy, rollback หรือ restart/);
-  assert.deepEqual(active.rows.map(([key]) => key), ['Mount path', 'โฟลเดอร์บนโฮสต์', 'ขนาดที่ใช้', 'จำนวนรายการ', 'พื้นที่ดิสก์ที่เหลือ']);
+  assert.deepEqual({ tone: active.tone, label: active.label, uncounted: active.uncounted, simulated: active.simulated }, { tone: 'success', label: 'Active', uncounted: false, simulated: false });
+  assert.match(active.meaning, /Files persist through deployment, rollback and restart/);
+  assert.deepEqual(active.rows.map(([key]) => key), ['Mount path', 'Host directory', 'Space used', 'Item count', 'Available disk space']);
   assert.deepEqual(active.rows.map(([, , mono]) => Boolean(mono)), [true, true, false, false, false]);
   assert.equal(active.rows[0][1], 'uploads');
   assert.equal(active.rows[2][1], '46.0 MB');
   assert.match(active.rows[3][1], /^312 /);
-  assert.equal(active.rows[4][1], '29.3 GB จาก 50.0 GB');
+  assert.equal(active.rows[4][1], '29.3 GB of 50.0 GB');
 
   const waiting = storageSummary({ ...base, state: 'pending', deployed: true, exists: false, usage: null });
-  assert.deepEqual({ tone: waiting.tone, label: waiting.label }, { tone: 'pending', label: 'รอ deploy ถัดไป' });
-  assert.match(waiting.meaning, /จะมีผลเมื่อ deploy ครั้งถัดไป/);
+  assert.deepEqual({ tone: waiting.tone, label: waiting.label }, { tone: 'pending', label: 'Awaiting next deployment' });
+  assert.match(waiting.meaning, /link to this directory on the next deployment/);
   assert.deepEqual(waiting.rows.slice(2).map(([, value]) => value), ['—', '—', '—']);
   assert.equal(waiting.uncounted, false, 'a folder that does not exist yet is not a failed count');
 
   const first = storageSummary({ ...base, state: 'pending', deployed: false, exists: false, usage: null });
-  assert.match(first.meaning, /ยังไม่มี release.*deploy ครั้งแรก/);
+  assert.match(first.meaning, /created on the first deployment/);
 
   const failed = storageSummary({ ...base, state: 'active', deployed: true, exists: true, usage: null });
   assert.equal(failed.uncounted, true, 'the folder is there but counting failed');
 
   const down = storageSummary({ ...base, state: 'unknown', available: false, notice: 'อ่านสถานะ storage จาก host ไม่สำเร็จ' });
-  assert.deepEqual({ tone: down.tone, label: down.label, meaning: down.meaning, uncounted: down.uncounted }, { tone: 'danger', label: 'อ่านสถานะไม่ได้', meaning: 'อ่านสถานะ storage จาก host ไม่สำเร็จ', uncounted: false });
+  assert.deepEqual({ tone: down.tone, label: down.label, meaning: down.meaning, uncounted: down.uncounted }, { tone: 'danger', label: 'Status unavailable', meaning: 'อ่านสถานะ storage จาก host ไม่สำเร็จ', uncounted: false });
 
   assert.equal(storageSummary({ ...base, state: 'active', deployed: true, exists: true, usage: null, simulated: true }).simulated, true);
 });
 
 test('the application sheet shows a Storage tab for projects that can have storage, and links to where it is set', () => {
-  assert.match(releaseScreen, /"storage",\s*"Storage",\s*ctx\.can\("project\.view", project\) && project\.runtime !== "docker-compose"/);
+  assert.match(releaseScreen, /"storage",\s*uiText\("Storage"\),\s*ctx\.can\("project\.view", project\) && project\.runtime !== "docker-compose"/);
   assert.match(releaseScreen, /if \(id === "storage"\) await storagePane\(ctx, project, body\);/);
   assert.match(releaseScreen, /\/projects\/\$\{encodeURIComponent\(p\.slug\)\}\/edit\/repository/);
   assert.match(releaseScreen, /ctx\.can\("project\.configure", p\)/);

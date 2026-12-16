@@ -1,3 +1,5 @@
+import { languageSwitch } from "../core/language-switch.js";
+import { uiText } from "../core/i18n.js";
 import { h, link, button, submit, field, form, icon } from "../core/dom.js";
 const brand = () =>
   link(
@@ -8,27 +10,50 @@ const brand = () =>
     "/",
     "brand",
   );
+export function mailboxLogin({ root, api, onSuccess }) {
+  const email = field(uiText("Mailbox email"), "email", { type: "email", required: true, autocomplete: "username", maxLength: 254 });
+  const password = field(uiText("Password"), "password", { type: "password", required: true, autocomplete: "current-password", maxLength: 128 });
+  root.replaceChildren(h(
+    "section",
+    { class: "auth-single" },
+    h(
+      "div",
+      { class: "auth-box" },
+      h("img", { src: "/ui/brand/logo.svg", width: 36, height: 36, alt: "" }),
+      languageSwitch(),
+      h("h1", {}, "Strckro Mail"),
+      form(async (values) => {
+        await api.post("/api/webmail/login", values);
+        password.control.value = "";
+        await onSuccess();
+      }, email, password, submit(uiText("Sign in to mailbox"))),
+    ),
+  ));
+  document.title = uiText("Sign in · Strckro Mail");
+  email.control.focus();
+}
+
 export async function login({ root, api, session, onSuccess }) {
   const bootstrap = session.bootstrapRequired;
-  const title = bootstrap ? "Create your workspace." : "Welcome back.";
-  const email = field("อีเมล", "email", {
+  const title = bootstrap ? uiText("Create your workspace.") : uiText("Welcome back.");
+  const email = field(uiText("Email"), "email", {
     type: "email",
     required: true,
     autocomplete: "username",
     maxLength: 254,
   });
-  const password = field(bootstrap ? "รหัสผ่านใหม่" : "รหัสผ่าน", "password", {
+  const password = field(bootstrap ? uiText("New password") : uiText("Password"), "password", {
     type: "password",
     required: true,
     minLength: 12,
     maxLength: 128,
     autocomplete: bootstrap ? "new-password" : "current-password",
     hint: bootstrap
-      ? "อย่างน้อย 12 ตัว มีตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก ตัวเลข และสัญลักษณ์"
+      ? uiText("Use at least 12 characters with uppercase and lowercase letters, a number and a symbol.")
       : undefined,
   });
   const confirmation = bootstrap
-    ? field("ยืนยันรหัสผ่าน", "confirmation", {
+    ? field(uiText("Confirm password"), "confirmation", {
         type: "password",
         required: true,
         minLength: 12,
@@ -38,7 +63,7 @@ export async function login({ root, api, session, onSuccess }) {
     : null;
   const current =
     bootstrap && session.bootstrapRequiresInstallerPassword
-      ? field("รหัสผ่านจากตัวติดตั้ง", "currentPassword", {
+      ? field(uiText("Installer password"), "currentPassword", {
           type: "password",
           required: true,
           autocomplete: "current-password",
@@ -47,7 +72,7 @@ export async function login({ root, api, session, onSuccess }) {
   const f = form(
     async (values) => {
       if (bootstrap && values.password !== values.confirmation)
-        throw new Error("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
+        throw new Error(uiText("The passwords do not match"));
       await api.post(bootstrap ? "/api/bootstrap" : "/api/login", {
         email: values.email,
         password: values.password,
@@ -63,7 +88,7 @@ export async function login({ root, api, session, onSuccess }) {
     current,
     password,
     confirmation,
-    submit(bootstrap ? "สร้างบัญชีเจ้าของระบบ" : "เข้าสู่ workspace →"),
+    submit(bootstrap ? uiText("Create owner account") : uiText("Sign in to workspace →")),
   );
   root.replaceChildren(
     h(
@@ -79,20 +104,19 @@ export async function login({ root, api, session, onSuccess }) {
           h(
             "span",
             { class: "overline" },
-            "FROM YOUR FIRST COMMIT TO YOUR NEXT RELEASE",
+            uiText("FROM YOUR FIRST COMMIT TO YOUR NEXT RELEASE"),
           ),
           h(
             "h1",
             {},
-            "Less waiting.",
+            uiText("Less waiting."),
             h("br"),
-            "More ",
-            h("em", {}, "shipping."),
+            h("em", {}, uiText("More shipping.")),
           ),
           h(
             "p",
             {},
-            "ดูแลแอป source และทุก release จาก workspace ที่เป็นของคุณ เรียบง่าย พร้อมทำงาน และเข้าถึงได้จาก CLI",
+            uiText("Manage apps, source and releases from your own workspace or the CLI."),
           ),
         ),
         h("img", {
@@ -105,7 +129,7 @@ export async function login({ root, api, session, onSuccess }) {
         h(
           "footer",
           {},
-          h("span", {}, "Your infrastructure. Your rules."),
+          h("span", {}, uiText("Your infrastructure. Your rules.")),
           h("span", {}, "Strckro"),
         ),
       ),
@@ -115,24 +139,25 @@ export async function login({ root, api, session, onSuccess }) {
         h(
           "div",
           { class: "auth-box" },
+          languageSwitch(),
           h(
             "span",
             { class: "overline" },
-            bootstrap ? "FIRST-RUN SETUP" : "SIGN IN TO STRCKRO",
+            bootstrap ? uiText("FIRST-RUN SETUP") : uiText("SIGN IN TO STRCKRO"),
           ),
           h("h1", {}, title),
           h(
             "p",
             {},
             bootstrap
-              ? "สร้างบัญชีเจ้าของครั้งแรกเพื่อเริ่มดูแลโฮสต์นี้"
-              : "เข้าสู่ระบบเพื่อทำงานต่อกับแอปและโครงสร้างพื้นฐานของคุณ",
+              ? uiText("Create the first owner account to manage this host.")
+              : uiText("Sign in to manage your apps and infrastructure."),
           ),
           f,
           h(
             "div",
             { class: "auth-foot" },
-            "SELF-HOSTED / DEPLOYMENT WORKSPACE",
+            uiText("SELF-HOSTED / DEPLOYMENT WORKSPACE"),
           ),
         ),
       ),
@@ -140,21 +165,21 @@ export async function login({ root, api, session, onSuccess }) {
   );
   email.control.focus();
 }
-export async function invitation({ root, api }) {
+export async function invitation({ root, api, invitationToken }) {
   const url = new URL(location.href);
-  const token = url.searchParams.get("token") || "";
+  const token = invitationToken ?? url.searchParams.get("token") ?? "";
   url.searchParams.delete("token");
   history.replaceState(history.state, "", url);
   const status = h("p", { role: "status", class: "notice", hidden: true });
-  const password = field("รหัสผ่านใหม่", "password", {
+  const password = field(uiText("New password"), "password", {
     type: "password",
     minLength: 12,
     maxLength: 128,
     required: true,
     autocomplete: "new-password",
-    hint: "ใช้ตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก ตัวเลข และสัญลักษณ์",
+    hint: uiText("Use uppercase and lowercase letters, a number and a symbol."),
   });
-  const confirmation = field("ยืนยันรหัสผ่าน", "passwordConfirmation", {
+  const confirmation = field(uiText("Confirm password"), "passwordConfirmation", {
     type: "password",
     minLength: 12,
     maxLength: 128,
@@ -164,22 +189,22 @@ export async function invitation({ root, api }) {
   const f = form(
     async (v) => {
       if (v.password !== v.passwordConfirmation)
-        throw new Error("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
+        throw new Error(uiText("The passwords do not match"));
       await api.post("/api/invitations/accept", { token, ...v });
       password.control.value = confirmation.control.value = "";
       f.hidden = true;
       status.hidden = false;
       status.textContent =
-        "เปิดใช้งานบัญชีแล้ว เข้าสู่ระบบด้วยอีเมลและรหัสผ่านใหม่ได้เลย";
+        uiText("Account activated. Sign in with your email and new password.");
     },
     password,
     confirmation,
-    submit("เปิดใช้งานบัญชี"),
+    submit(uiText("Activate account")),
   );
   if (!token) {
     f.hidden = true;
     status.hidden = false;
-    status.textContent = "ลิงก์คำเชิญไม่ถูกต้องหรือไม่มี token";
+    status.textContent = uiText("The invitation link is invalid or missing a token.");
   }
   root.replaceChildren(
     h(
@@ -189,16 +214,17 @@ export async function invitation({ root, api }) {
         "div",
         { class: "auth-box" },
         brand(),
-        h("span", { class: "overline" }, "YOU’RE INVITED"),
-        h("h1", {}, "Join the workspace."),
+        languageSwitch({ refresh: () => invitation({ root, api, invitationToken: token }) }),
+        h("span", { class: "overline" }, uiText("YOU’RE INVITED")),
+        h("h1", {}, uiText("Join the workspace.")),
         h(
           "p",
           { class: "muted" },
-          "ตั้งรหัสผ่านเพื่อเปิดใช้งานบัญชีที่ได้รับคำเชิญ",
+          uiText("Set a password to activate your invited account."),
         ),
         f,
         status,
-        link("กลับไปเข้าสู่ระบบ →", "/", "btn ghost"),
+        link(uiText("Back to sign-in →"), "/", "btn ghost"),
       ),
     ),
   );

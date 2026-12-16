@@ -13,7 +13,7 @@ const status = (code) => (error) => error.status === code;
 
 test('user routes deny host access and hidden projects, jobs and unsupported actions', () => {
   const { call, user } = fixture();
-  for (const path of ['/api/doctor', '/api/metrics', '/api/mail', '/api/members', '/api/organizations', '/api/databases', '/api/software-update']) assert.throws(() => call(path), status(403));
+  for (const path of ['/api/doctor', '/api/metrics', '/api/mail', '/api/members', '/api/organizations', '/api/software-update']) assert.throws(() => call(path), status(403));
   assert.deepEqual(call('/api/credentials'), { organizationId: undefined });
   assert.throws(() => call('/api/projects/other/logs'), status(404));
   assert.throws(() => call('/api/jobs/other-job'), status(404));
@@ -73,4 +73,26 @@ test('master sync resolves stable organizations and returns unmatched name for a
   assert.equal(call('/api/projects/sync', 'POST', { slug: 'new', organization: 'New Org' }).organizationName, 'New Org');
   assert.equal(call('/api/projects/sync', 'POST', { slug: 'new', organization: 'New Org' }).organization, null);
   assert.throws(() => call('/api/projects/sync', 'POST', { organizationId: 'missing' }), status(404));
+});
+
+test('members reach only databases of an organization that grants database access', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const other = '22222222-2222-4222-8222-222222222222';
+  const host = '33333333-3333-4333-8333-333333333333';
+  const databaseConnections = [{ id, organizationId: 'a' }, { id: other, organizationId: 'b' }, { id: host, organizationId: null }];
+  const reader = fixture(['database.read']);
+  reader.state.databaseConnections = databaseConnections;
+  assert.deepEqual(reader.call('/api/databases'), {});
+  assert.equal(reader.call(`/api/databases/${id}/query`, 'POST').organizationId, 'a');
+  assert.equal(reader.call(`/api/databases/${id}/classify`, 'POST').organizationId, 'a');
+  assert.throws(() => reader.call(`/api/databases/${other}/query`, 'POST'), status(404));
+  assert.throws(() => reader.call(`/api/databases/${host}/query`, 'POST'), status(404));
+  for (const [path, method] of [['/api/databases', 'POST'], [`/api/databases/${id}`, 'PATCH'], [`/api/databases/${id}`, 'DELETE'], [`/api/databases/${id}/check`, 'POST']]) assert.throws(() => reader.call(path, method), status(403));
+  const writer = fixture(['database.write']);
+  writer.state.databaseConnections = databaseConnections;
+  assert.equal(writer.call(`/api/databases/${id}/query`, 'POST').organizationId, 'a');
+  const outsider = fixture(['project.view', 'env.write']);
+  outsider.state.databaseConnections = databaseConnections;
+  assert.throws(() => outsider.call(`/api/databases/${id}/query`, 'POST'), status(404));
+  assert.throws(() => outsider.call('/api/databases'), status(403));
 });

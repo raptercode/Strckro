@@ -1,40 +1,42 @@
+import { language, uiText } from "./i18n.js";
 import { runtimeLabel } from "./runtimes.js";
 import { bytes } from "./dom.js";
 export const groups = {
   workspace: {
-    label: "Workspace",
+    label: uiText("Workspace"),
     icon: "grid",
     links: [
-      ["Overview", "/", "master"],
-      ["Applications", "/projects"],
-      ["Deployments", "/deployments"],
-      ["Activity", "/activity", "audit.read"],
+      [uiText("Overview"), "/", "master"],
+      [uiText("Applications"), "/projects"],
+      [uiText("Deployments"), "/deployments"],
+      [uiText("Activity"), "/activity", "audit.read"],
     ],
   },
   infrastructure: {
-    label: "Infrastructure",
+    label: uiText("Infrastructure"),
     icon: "server",
     links: [
-      ["Host & runtimes", "/setup", "master"],
-      ["Databases", "/databases", "master"],
-      ["Mail", "/mail", "master"],
+      [uiText("Host & runtimes"), "/setup", "master"],
+      [uiText("Databases"), "/databases", "database"],
+      [uiText("Cloudflare Tunnel"), "/tunnel", "master"],
+      [uiText("Mail (Beta)"), "/mail", "master"],
     ],
   },
   access: {
-    label: "Access",
+    label: uiText("Access"),
     icon: "key",
     links: [
-      ["Team & organizations", "/members", "master"],
-      ["Git credentials", "/credentials", "credentials"],
+      [uiText("Team & organizations"), "/members", "master"],
+      [uiText("Git credentials"), "/credentials", "credentials"],
     ],
   },
   settings: {
-    label: "Settings",
+    label: uiText("Settings"),
     icon: "settings",
     links: [
-      ["Account & CLI", "/settings/account"],
-      ["System updates", "/settings/updates", "master"],
-      ["Integrations", "/settings/monitor", "master"],
+      [uiText("Account & CLI"), "/settings/account"],
+      [uiText("System updates"), "/settings/updates", "master"],
+      [uiText("Integrations"), "/settings/monitor", "master"],
     ],
   },
 };
@@ -63,7 +65,9 @@ export function navigation(access) {
                   "credentials.update",
                   "credentials.delete",
                 ].some((p) => can(access, p))
-              : can(access, permission)),
+              : permission === "database"
+                ? ["database.read", "database.write"].some((p) => can(access, p))
+                : can(access, permission)),
       ),
     }))
     .filter((g) => g.links.length);
@@ -104,7 +108,6 @@ export function routeFor(input) {
       group: "infrastructure",
       slug: db[1],
       url,
-      master: true,
     };
   if (path === "/mail/setup")
     return {
@@ -135,7 +138,8 @@ export function routeFor(input) {
     "/deployments": ["deployments", "workspace", "workspace"],
     "/activity": ["activity", "workspace", "workspace"],
     "/setup": ["setup", "infrastructure", "infrastructure", true],
-    "/databases": ["databases", "infrastructure", "infrastructure", true],
+    "/databases": ["databases", "infrastructure", "infrastructure"],
+    "/tunnel": ["tunnel", "tunnel", "infrastructure", true],
     "/mail": ["mail", "mail", "infrastructure", true],
     "/webmail": ["webmail", "mail", "infrastructure", true],
     "/members": ["members", "access", "access", true],
@@ -160,13 +164,13 @@ export function projectStatus(project) {
   )
     return {
       id: "building",
-      label: "In progress",
+      label: uiText("In progress"),
       tone: "pending",
       phase: operationLabel(project),
     };
   // Turned off by the owner on purpose: neutral, not a fault.
   if (isOff(project))
-    return { id: "off", label: "Off", tone: "neutral" };
+    return { id: "off", label: uiText("Off"), tone: "neutral" };
   const recovered = recoveredAfterFailure(project);
   if (
     project.runtimeStatus?.state === "down" ||
@@ -174,40 +178,40 @@ export function projectStatus(project) {
     d.state === "failed" ||
     (release?.status === "failed" && !recovered)
   )
-    return { id: "down", label: "Needs attention", tone: "danger" };
+    return { id: "down", label: uiText("Needs attention"), tone: "danger" };
   if (d.state === "active" && d.activeReleaseId)
-    return { id: "ready", label: "Live", tone: "success" };
-  return { id: "pause", label: "Ready to release", tone: "neutral" };
+    return { id: "ready", label: uiText("Live"), tone: "success" };
+  return { id: "pause", label: uiText("Ready to release"), tone: "neutral" };
 }
 const phaseLabels = {
-  source_copy: "เตรียม source",
-  dependencies: "ติดตั้ง dependencies",
-  install: "ติดตั้ง dependencies",
-  build: "กำลัง build",
-  worker_preflight: "เตรียม Worker โดยยังไม่เริ่ม process",
-  candidate_health: "ตรวจสุขภาพ candidate",
-  docker_preflight: "ตรวจ Docker Compose",
-  health_check: "ตรวจสุขภาพ",
-  health: "ตรวจสุขภาพ",
-  host_activation: "เปิดใช้งานบน host",
-  activation: "เปิดใช้งาน release",
-  start: "เริ่ม service",
+  source_copy: uiText("Preparing source"),
+  dependencies: uiText("Installing dependencies"),
+  install: uiText("Installing dependencies"),
+  build: uiText("Building"),
+  worker_preflight: uiText("Preparing worker without starting its process"),
+  candidate_health: uiText("Checking candidate health"),
+  docker_preflight: uiText("Checking Docker Compose"),
+  health_check: uiText("Checking health"),
+  health: uiText("Checking health"),
+  host_activation: uiText("Activating on host"),
+  activation: uiText("Activating release"),
+  start: uiText("Starting service"),
 };
 const terminalLabels = {
-  succeeded: "Deploy สำเร็จ",
-  failed: "Deploy ล้มเหลว",
-  cancelled: "ยกเลิก deploy",
-  interrupted: "Deploy ถูกขัดจังหวะ",
+  succeeded: uiText("Deployment succeeded"),
+  failed: uiText("Deployment failed"),
+  cancelled: uiText("Deployment cancelled"),
+  interrupted: uiText("Deployment interrupted"),
 };
 // One line on where a deployment is: the phase it is in, or how it ended.
 export function deployProgressLabel(progress = {}) {
   if (terminalLabels[progress.status]) return terminalLabels[progress.status];
-  if (progress.status === "queued") return "รอคิว deploy";
+  if (progress.status === "queued") return uiText("Queued for deployment");
   const label =
     phaseLabels[progress.phase] ||
-    (progress.phase ? progress.phase.replaceAll("_", " ") : "เตรียม deploy");
-  if (progress.phaseStatus === "skipped") return label + " · ข้ามขั้นตอน";
-  return progress.phaseStatus === "passed" ? label + " · ผ่านแล้ว" : label;
+    (progress.phase ? progress.phase.replaceAll("_", " ") : uiText("Preparing deployment"));
+  if (progress.phaseStatus === "skipped") return label + uiText(" · skipped");
+  return progress.phaseStatus === "passed" ? label + uiText(" · passed") : label;
 }
 // What the application shows about its latest deployment, or null if none.
 // A rollback in progress, or a successful one after a failure, comes first.
@@ -228,9 +232,9 @@ export function progressSummary(project) {
       ["failed", "interrupted"].includes(progress?.status),
     jobId: progress?.id || null,
     label: rollingBack
-      ? "กำลังย้อนกลับ…"
+      ? uiText("Rolling back…")
       : recovered
-        ? `ย้อนกลับสำเร็จ · release ${String(project.deployment.activeReleaseId).slice(0, 8)}`
+        ? uiText("Rolled back to release {0}", String(project.deployment.activeReleaseId).slice(0, 8))
         : deployProgressLabel(progress),
   };
 }
@@ -239,12 +243,12 @@ export function operationLabel(project) {
   const operation = project.runtimeOperation;
   if (operation?.status === "running")
     return operation.kind === "restart"
-      ? "กำลัง restart app"
+      ? uiText("Restarting application")
       : operation.kind === "stop"
-        ? "Turning off…"
+        ? uiText("Turning off…")
         : operation.kind === "start"
-          ? "Turning on…"
-          : "กำลังดำเนินการ";
+          ? uiText("Turning on…")
+          : uiText("Working");
   const summary = progressSummary(project);
   return summary?.active ? summary.label : "";
 }
@@ -252,8 +256,8 @@ const releaseOf = (project, id) =>
   project.deployment?.releases?.find((release) => release.id === id);
 const identity = (release) =>
   release
-    ? `${release.id} (commit ${release.revision?.slice(0, 7) || "ไม่ทราบ"})`
-    : "ไม่พบ release";
+    ? `${release.id} (commit ${release.revision?.slice(0, 7) || uiText("Unknown")})`
+    : uiText("Release not found");
 // Both releases are named by id and commit; when the commit is the same the
 // confirmation says so, because the visible commit will not change.
 export function rollbackConfirmation(project, targetId) {
@@ -261,21 +265,21 @@ export function rollbackConfirmation(project, targetId) {
   const target = releaseOf(project, targetId);
   const same =
     active?.revision && active.revision === target?.revision
-      ? " ทั้งสอง release ใช้ commit เดียวกัน เลข commit จะไม่เปลี่ยน"
+      ? uiText(" Both releases use the same commit. The commit ID will stay the same.")
       : "";
-  return `ย้อน ${project.name} จาก ${identity(active)} ไป ${identity(target)}?${same}`;
+  return uiText("Roll back {0} from {1} to {2}?{3}", project.name, identity(active), identity(target), same);
 }
 // Restart reuses the deployed release and its ENV; the text names the release.
 export function restartConfirmation(project) {
   const active = releaseOf(project, project.deployment?.activeReleaseId);
-  return `เริ่ม process ใหม่จาก release ${String(project.deployment?.activeReleaseId || "").slice(0, 8)}${active?.revision ? ` · commit ${active.revision.slice(0, 12)}` : ""} แอปจะหยุดชั่วครู่ ใช้ ENV ที่ deploy อยู่เดิม หากแก้ ENV ใหม่ให้ใช้ Deploy เพื่อรัน build ด้วย`;
+  return uiText("Restart the process from release {0}{1}? The app will stop briefly and use its deployed environment. Deploy again to build with updated environment variables.", String(project.deployment?.activeReleaseId || "").slice(0, 8), active?.revision ? ` · commit ${active.revision.slice(0, 12)}` : "");
 }
 // Turning off keeps releases, ENV, storage and domains; only the running service stops.
 export function stopConfirmation(project) {
   const hosts = project.domains?.hosts?.length
     ? ` Its domains (${project.domains.hosts.join(", ")}) stay configured and will answer 502 until it is turned on.`
     : " Its domains, if any, stay configured and will answer 502 until it is turned on.";
-  return `This stops ${project.name} and keeps it off after a reboot.${hosts} Releases, environment and storage are kept, and deploys are paused while it is off.`;
+  return uiText("This stops {0} and keeps it off after a reboot.{1} Releases, environment and storage are kept, and deploys are paused while it is off.", project.name, hosts);
 }
 // The three stations of a release: source → build → serving. Pure, so the
 // list, the overview and the application sheet always agree with each other.
@@ -307,9 +311,9 @@ export function pipelineStages(project) {
         ? ["ok", "live"]
         : ["idle", "not live"];
   return [
-    { key: "source", label: "Source", state: source[0], detail: source[1] },
-    { key: "build", label: "Build", state: build[0], detail: build[1] },
-    { key: "serving", label: "Serving", state: serving[0], detail: serving[1] },
+    { key: "source", label: uiText("Source"), state: source[0], detail: uiText(source[1]) },
+    { key: "build", label: uiText("Build"), state: build[0], detail: uiText(build[1]) },
+    { key: "serving", label: uiText("Serving"), state: serving[0], detail: uiText(serving[1]) },
   ];
 }
 export const runtimeName = (project) => runtimeLabel(project);
@@ -333,30 +337,30 @@ export function storageSummary(data) {
   const { state, usage } = data;
   const meaning =
     state === "active"
-      ? "release ที่ใช้งานอยู่ link มาที่โฟลเดอร์นี้แล้ว ไฟล์ไม่หายเมื่อ deploy, rollback หรือ restart"
+      ? uiText("The active release links to this directory. Files persist through deployment, rollback and restart.")
       : state === "pending"
         ? data.deployed
-          ? "release ที่ใช้งานอยู่ยังไม่ได้ link มาที่โฟลเดอร์นี้ จะมีผลเมื่อ deploy ครั้งถัดไป"
-          : "ยังไม่มี release โฟลเดอร์จะถูกสร้างตอน deploy ครั้งแรก"
-        : data.notice || "อ่านสถานะจาก host ไม่สำเร็จ";
+          ? uiText("The active release will link to this directory on the next deployment.")
+          : uiText("This directory will be created on the first deployment.")
+        : data.notice || uiText("Could not read host status");
   return {
     configured: true,
     tone: state === "active" ? "success" : state === "pending" ? "pending" : "danger",
     label:
       state === "active"
-        ? "ใช้งานอยู่"
+        ? uiText("Active")
         : state === "pending"
-          ? "รอ deploy ถัดไป"
-          : "อ่านสถานะไม่ได้",
+          ? uiText("Awaiting next deployment")
+          : uiText("Status unavailable"),
     meaning,
     rows: [
-      ["Mount path", data.path, true],
-      ["โฟลเดอร์บนโฮสต์", data.directory, true],
-      ["ขนาดที่ใช้", usage ? bytes(usage.bytes) : "—"],
-      ["จำนวนรายการ", usage ? `${usage.items.toLocaleString("th-TH")} รายการ` : "—"],
+      [uiText("Mount path"), data.path, true],
+      [uiText("Host directory"), data.directory, true],
+      [uiText("Space used"), usage ? bytes(usage.bytes) : "—"],
+      [uiText("Item count"), usage ? uiText("{0} items", usage.items.toLocaleString(language)) : "—"],
       [
-        "พื้นที่ดิสก์ที่เหลือ",
-        usage ? `${bytes(usage.availableBytes)} จาก ${bytes(usage.totalBytes)}` : "—",
+        uiText("Available disk space"),
+        usage ? uiText("{0} of {1}", bytes(usage.availableBytes), bytes(usage.totalBytes)) : "—",
       ],
     ],
     // The folder is there but counting failed or timed out.
@@ -369,13 +373,13 @@ export function validateService(draft) {
     isWorker(draft) &&
     !["node", "bun", "go", "python"].includes(draft.runtime)
   )
-    return "Worker รองรับ Node.js, Bun, Go และ Python script";
+    return uiText("Workers support Node.js, Bun, Go and Python scripts.");
   if (
     isWorker(draft) &&
     draft.runtime === "python" &&
     (draft.pythonMode || "script") !== "script"
   )
-    return "Python Worker ต้องใช้ script mode";
+    return uiText("Python workers require script mode.");
   return "";
 }
 export function syncPayload(project) {

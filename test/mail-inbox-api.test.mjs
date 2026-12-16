@@ -31,6 +31,7 @@ async function sandbox(t, options = {}) {
   await post('/api/mail/hostname', { hostname: 'mail.example.test' });
   await post('/api/mail/domains', { domain: 'example.test' });
   await post('/api/mail/outbound-mode', { mode: 'direct' });
+  await post('/api/mail/opt-in', { confirm: true });
   await post('/api/tools/mail/install', { confirm: true });
   await post('/api/mail/configure', { confirm: true });
   const hello = (await post('/api/mail/mailboxes', { domain: 'example.test', localPart: 'hello', displayName: 'สมชาย ใจดี', password: 'Mailbox-Pass-1!' }, 201)).mailbox;

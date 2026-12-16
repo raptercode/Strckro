@@ -290,9 +290,11 @@ test('a password check queue that a flood has filled still has room for a visito
 test('the sign-in handler reserves gate places for a known visitor and clears the audit timer on close', async () => {
   const { readFile } = await import('node:fs/promises');
   const server = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
-  assert.match(server, /createGate\(PASSWORD_CHECKS_AT_ONCE, PASSWORD_CHECKS_WAITING, PASSWORD_CHECKS_RESERVED\)/);
-  assert.match(server, /verifyPasswordAsync\(body\.password, owner \? owner\.password : ABSENT_ACCOUNT_PASSWORD\), \{ trusted: knownVisitor \}/);
-  assert.match(server, /clearTimeout\(failedLoginAudit\.timer\);\s+failedLoginAudit\.timer = null;\s+server\.close/);
+  const auth = await readFile(new URL('../src/routes/auth.mjs', import.meta.url), 'utf8');
+  assert.match(auth, /createGate\(PASSWORD_CHECKS_AT_ONCE, PASSWORD_CHECKS_WAITING, PASSWORD_CHECKS_RESERVED\)/);
+  assert.match(auth, /verifyPasswordAsync\(body\.password, owner \? owner\.password : ABSENT_ACCOUNT_PASSWORD\), \{ trusted: knownVisitor \}/);
+  assert.match(auth, /clearTimeout\(failedLoginAudit\.timer\);\s+failedLoginAudit\.timer = null;/);
+  assert.match(server, /auth\.close\(\);\s+server\.close/);
 });
 
 test('the application can be closed while a held back audit entry is pending, without writing to a closed store', async (t) => {

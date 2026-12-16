@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { releaseBlockers } from '../scripts/release-guard.mjs';
 
@@ -31,6 +31,7 @@ test('prepare-release refuses to build an archive that is missing a file the Por
   await mkdir(join(repo, 'scripts'));
   await mkdir(join(repo, 'src'));
   for (const file of ['prepare-release.mjs', 'release-guard.mjs', 'software-update.mjs']) await copyFile(new URL(`../scripts/${file}`, import.meta.url), join(repo, 'scripts', file));
+  await writeFile(join(repo, 'install.sh'), '#!/bin/sh\nexit 0\n');
   await writeFile(join(repo, 'package.json'), JSON.stringify({ name: 'fixture', version: '9.9.9', type: 'module' }));
   await writeFile(join(repo, 'src', 'server.mjs'), "import './helper.mjs';\n");
   const git = (...args) => spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', '-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8' });
@@ -56,6 +57,9 @@ test('prepare-release refuses to build an archive that is missing a file the Por
   assert.match(built.stdout, /Prepared strckro-9\.9\.9\.tar\.gz/);
   // Run tar from the archive's own directory: GNU tar on Windows reads "C:\..." as a remote host.
   const listing = spawnSync('tar', ['-tzf', 'strckro-9.9.9.tar.gz'], { cwd: join(repo, 'dist'), encoding: 'utf8' });
+  const installer = await readFile(join(repo, 'dist', 'install.sh'));
+  assert.equal(installer.toString(), '#!/bin/sh\nexit 0\n');
+  assert.equal(await readFile(join(repo, 'dist', 'install.sh.sha256'), 'utf8'), createHash('sha256').update(installer).digest('hex') + '  install.sh\n');
   assert.ok(listing.stdout.includes('src/helper.mjs'), `archive listing: ${listing.stdout} ${listing.stderr}`);
 
   // Leaving a file out can be intentional, but only when asked for.

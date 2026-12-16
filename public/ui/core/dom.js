@@ -1,3 +1,4 @@
+import { language, uiText } from "./i18n.js";
 import { logoUrl } from "./runtimes.js";
 // Screens compose DOM with `condition && node`. h() already skips those empty
 // values, but native append() would print "null" and "false" as text. Treat the
@@ -198,7 +199,7 @@ export function gauge(percent, label) {
   el.style.setProperty("--v", value.toFixed(1));
   return el;
 }
-export const page = { kicker: "Workspace" };
+export const page = { kicker: uiText("Workspace") };
 export const panel = (title, copy, ...body) =>
   h(
     "section",
@@ -317,9 +318,9 @@ export function button(text, handler, style = "secondary", attrs = {}) {
     text,
   );
 }
-export const submit = (text = "บันทึก", style = "primary") =>
+export const submit = (text = uiText("Save"), style = "primary") =>
   h("button", { type: "submit", class: `btn ${style}` }, text);
-export function skeleton(root, label = "กำลังอ่านข้อมูล…") {
+export function skeleton(root, label = uiText("Loading…")) {
   root.replaceChildren(
     h(
       "div",
@@ -333,10 +334,10 @@ export function skeleton(root, label = "กำลังอ่านข้อม�
 }
 export function errorView(root, error, retry) {
   root.replaceChildren(
-    empty("โหลดข้อมูลไม่สำเร็จ", error.message, button("ลองอีกครั้ง", retry)),
+    empty(uiText("Could not load data"), error.message, button(uiText("Try again"), retry)),
   );
 }
-export function table(headers, rows, label = "รายการ") {
+export function table(headers, rows, label = uiText("Items")) {
   return h(
     "div",
     { class: "table-scroll" },
@@ -357,7 +358,7 @@ export function table(headers, rows, label = "รายการ") {
 export const short = (value) => (value ? String(value).slice(0, 8) : "—");
 export const when = (value) =>
   value
-    ? new Date(value).toLocaleString("th-TH", {
+    ? new Date(value).toLocaleString(language, {
         month: "short",
         day: "numeric",
         hour: "2-digit",
@@ -377,6 +378,6 @@ export const bytes = (value) => {
 export const copy = async (value) => {
   await navigator.clipboard.writeText(String(value));
   document.dispatchEvent(
-    new CustomEvent("app-toast", { detail: "คัดลอกแล้ว" }),
+    new CustomEvent("app-toast", { detail: uiText("Copied") }),
   );
 };

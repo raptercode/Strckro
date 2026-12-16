@@ -1,3 +1,4 @@
+import { uiText } from "../core/i18n.js";
 import {
   h,
   link,
@@ -21,8 +22,8 @@ export async function mount(ctx) {
 async function credentials(ctx) {
   ctx.root.replaceChildren(
     heading(
-      "Git credentials",
-      "HTTPS access tokens แยกตามองค์กร ค่า token เข้ารหัสและไม่แสดงค่าเดิม",
+      uiText("Git credentials"),
+      uiText("HTTPS access tokens are scoped to an organization, encrypted and hidden after saving."),
     ),
   );
   const orgs = ctx.state.access.organizations.filter(
@@ -30,8 +31,8 @@ async function credentials(ctx) {
       ctx.master() || o.permissions?.some((p) => p.startsWith("credentials.")),
   );
   const choices = orgs.map((o) => [o.id, o.name]);
-  if (ctx.master()) choices.push(["", "Global (legacy)"]);
-  const scope = field("Organization", "organizationId", {
+  if (ctx.master()) choices.push(["", uiText("Global (legacy)")]);
+  const scope = field(uiText("Organization"), "organizationId", {
     choices,
     value: orgs[0]?.id ?? "",
   });
@@ -53,7 +54,7 @@ async function credentials(ctx) {
         ctx.can("credentials.create", p) &&
         data.vaultReady &&
         button(
-          [icon("plus"), "Add credential"],
+          [icon("plus"), uiText("Add credential")],
           () => editor(ctx, organizationId, null, load),
           "primary",
         ),
@@ -65,35 +66,35 @@ async function credentials(ctx) {
       collection.replaceChildren(
         empty(
           organizationId
-            ? "ยังไม่มี Git credential"
-            : "ยังไม่มี Git credential แบบ Global",
-          organizationId && "ใช้ public repository ได้โดยไม่ต้องเพิ่ม token",
+            ? uiText("No Git credentials yet")
+            : uiText("No global Git credentials yet"),
+          organizationId && uiText("Public repositories work without an access token."),
         ),
       );
       return;
     }
     const grid = table(
-      ["Credential", "Git host", "Default", ""],
+      [uiText("Credential"), uiText("Git host"), uiText("Default"), ""],
       items.map((c) => [
         h(
           "div",
           {},
           h("strong", {}, c.name),
-          h("small", {}, "Token stored encrypted"),
+          h("small", {}, uiText("Token stored encrypted")),
         ),
         h("code", {}, c.host),
         data.defaultCredentialId === c.id
-          ? badge("Default", "success")
+          ? badge(uiText("Default"), "success")
           : h("span", {}, "—"),
         h(
           "div",
           { class: "actions" },
           ctx.can("credentials.update", p) &&
-            button("Edit", () => editor(ctx, organizationId, c, load), "small"),
+            button(uiText("Edit"), () => editor(ctx, organizationId, c, load), "small"),
           organizationId &&
             ctx.can("credentials.update", p) &&
             button(
-              "Set default",
+              uiText("Set default"),
               async () => {
                 await ctx.api.post("/api/credentials/default", {
                   organizationId,
@@ -107,13 +108,13 @@ async function credentials(ctx) {
           organizationId &&
             ctx.can("credentials.delete", p) &&
             button(
-              "Delete",
+              uiText("Delete"),
               async () => {
                 if (
                   !(await ctx.confirm(
-                    "ลบ credential?",
-                    `${c.name} จะลบไม่ได้หากยังมีแอปผูกอยู่`,
-                    "Delete",
+                    uiText("Delete credential?"),
+                    uiText("Remove this credential from linked apps before deleting {0}.", c.name),
+                    uiText("Delete"),
                   ))
                 )
                   return;
@@ -143,9 +144,9 @@ async function credentials(ctx) {
   await load();
 }
 function editor(ctx, organizationId, c, reload) {
-  const d = ctx.dialog(c ? "Edit Git credential" : "Add Git credential");
+  const d = ctx.dialog(c ? uiText("Edit Git credential") : uiText("Add Git credential"));
   const token = field(
-    c ? "Replacement token (เว้นว่างเพื่อเก็บเดิม)" : "Personal access token",
+    c ? uiText("Replacement token (leave blank to keep the current one)") : uiText("Personal access token"),
     "token",
     {
       type: "password",
@@ -161,24 +162,24 @@ function editor(ctx, organizationId, c, reload) {
       else await ctx.api.post("/api/credentials", payload);
       token.control.value = "";
       await d.close(true);
-      ctx.toast("บันทึก credential แล้ว");
+      ctx.toast(uiText("Credential saved"));
       await reload();
     },
-    field("Name", "name", {
+    field(uiText("Name"), "name", {
       value: c?.name || "",
       required: true,
       pattern: "[a-z][a-z0-9-]{0,79}",
       maxLength: 80,
     }),
-    field("Git host", "host", {
+    field(uiText("Git host"), "host", {
       value: c?.host || "github.com",
       required: true,
       maxLength: 253,
-      hint: "Token ใช้ได้เฉพาะ repository บน host นี้",
+      hint: uiText("The token can only access repositories on this host."),
     }),
     token,
-    !c && check("ใช้เป็น default ขององค์กร", "default"),
-    h("div", { class: "form-actions" }, submit("Save credential")),
+    !c && check(uiText("Use as the organization default"), "default"),
+    h("div", { class: "form-actions" }, submit(uiText("Save credential"))),
   );
   d.body.append(f);
   d.onClosed = () => {
@@ -189,11 +190,11 @@ function membershipEditor(ctx, data, selected = []) {
   const root = h("div", { class: "stack" });
   const controls = [];
   const permissions = (ctx.state.access.permissions || []).map((p) =>
-    typeof p === "string" ? { id: p, label: p, group: "Permissions" } : p,
+    typeof p === "string" ? { id: p, label: p, group: uiText("Permissions") } : p,
   );
   for (const org of data.organizations || []) {
     const selectedOrg = selected.find((m) => m.organizationId === org.id);
-    const grant = check("เข้าถึงองค์กรนี้", "grant", !!selectedOrg);
+    const grant = check(uiText("Access this organization"), "grant", !!selectedOrg);
     const grid = h("div", { class: "check-grid" });
     const entries = permissions.map((p) => {
       const c = check(
@@ -261,10 +262,10 @@ async function team(ctx) {
   let data = null;
   ctx.root.replaceChildren(
     heading(
-      "Team & organizations",
-      "จัดการสมาชิก องค์กร และสิทธิ์ตามงาน",
+      uiText("Team & organizations"),
+      uiText("Manage team members, organizations and permissions."),
       button(
-        [icon("plus"), "Invite member"],
+        [icon("plus"), uiText("Invite member")],
         () => {
           if (data) return invite(ctx, data);
         },
@@ -274,7 +275,7 @@ async function team(ctx) {
   );
   data = await ctx.api.get("/api/members", { ttl: 0 });
   if (!ctx.active()) return;
-  const tabs = h("nav", { class: "tabs", "aria-label": "Team sections" });
+  const tabs = h("nav", { class: "tabs", "aria-label": uiText("Team sections") });
   const collection = h("div", { class: "panel" });
   const render = (type) => {
     tabs
@@ -282,7 +283,7 @@ async function team(ctx) {
       .forEach((b) => b.classList.toggle("active", b.dataset.tab === type));
     if (type === "members") {
       const grid = table(
-        ["Member", "Role", "Organizations", "Status", ""],
+        [uiText("Member"), uiText("Role"), uiText("Organizations"), uiText("Status"), ""],
         (data.users || []).map((u) => [
           h("strong", {}, u.email),
           badge(u.role),
@@ -290,7 +291,7 @@ async function team(ctx) {
             "small",
             {},
             u.role === "master"
-              ? "All organizations"
+              ? uiText("All organizations")
               : (data.memberships || [])
                   .filter((m) => m.userId === u.id)
                   .map(
@@ -298,10 +299,10 @@ async function team(ctx) {
                       data.organizations.find((o) => o.id === m.organizationId)
                         ?.name || "—",
                   )
-                  .join(", ") || "No organizations",
+                  .join(", ") || uiText("No organizations"),
           ),
           badge(u.status, u.status === "active" ? "success" : "pending"),
-          button("Edit access", () => editMember(ctx, data, u), "small"),
+          button(uiText("Edit access"), () => editMember(ctx, data, u), "small"),
         ]),
       );
       grid.classList.add("mobile-cards");
@@ -313,17 +314,17 @@ async function team(ctx) {
           "div",
           { class: "panel-body actions" },
           button(
-            [icon("plus"), "New organization"],
+            [icon("plus"), uiText("New organization")],
             () => orgEditor(ctx),
             "primary",
           ),
         ),
         table(
-          ["Organization", "Applications scope", ""],
+          [uiText("Organization"), uiText("Applications scope"), ""],
           (data.organizations || []).map((o) => [
             h("strong", {}, o.name),
-            h("small", {}, "แยกสิทธิ์และ credentials รายองค์กร"),
-            button("Rename", () => orgEditor(ctx, o), "small"),
+            h("small", {}, uiText("Manage permissions and credentials for each organization.")),
+            button(uiText("Rename"), () => orgEditor(ctx, o), "small"),
           ]),
         ),
       );
@@ -332,28 +333,28 @@ async function team(ctx) {
       collection.replaceChildren(
         invites.length
           ? table(
-              ["Email", "Role", "Expires", "Status", ""],
+              [uiText("Email"), uiText("Role"), uiText("Expires"), uiText("Status"), ""],
               invites.map((i) => [
                 h("strong", {}, i.email),
                 badge(i.role),
                 h("small", {}, when(i.expiresAt)),
                 badge(
                   i.acceptedAt
-                    ? "Accepted"
+                    ? uiText("Accepted")
                     : i.revokedAt
-                      ? "Revoked"
+                      ? uiText("Revoked")
                       : Date.parse(i.expiresAt) < Date.now()
-                        ? "Expired"
-                        : "Pending",
+                        ? uiText("Expired")
+                        : uiText("Pending"),
                   i.acceptedAt ? "success" : "neutral",
                 ),
                 !i.acceptedAt &&
                   !i.revokedAt &&
                   button(
-                    "Revoke",
+                    uiText("Revoke"),
                     async () => {
                       if (
-                        !(await ctx.confirm("ยกเลิกคำเชิญ?", i.email, "Revoke"))
+                        !(await ctx.confirm(uiText("Revoke invitation?"), i.email, uiText("Revoke")))
                       )
                         return;
                       await ctx.api.delete("/api/invitations/" + i.id);
@@ -365,16 +366,16 @@ async function team(ctx) {
               ]),
             )
           : empty(
-              "ยังไม่มีคำเชิญ",
-              "สร้างคำเชิญแล้วคัดลอกลิงก์ให้สมาชิกผ่านช่องทางที่คุณเลือก",
+              uiText("No invitations yet"),
+              uiText("Create an invitation and share the link with your team member."),
             ),
       );
     }
   };
   for (const [id, label] of [
-    ["members", "Members"],
-    ["organizations", "Organizations"],
-    ["invitations", "Invitations"],
+    ["members", uiText("Members")],
+    ["organizations", uiText("Organizations")],
+    ["invitations", uiText("Invitations")],
   ]) {
     const b = button(label, () => render(id), "ghost");
     b.dataset.tab = id;
@@ -384,7 +385,7 @@ async function team(ctx) {
   render("members");
 }
 function orgEditor(ctx, org) {
-  const d = ctx.dialog(org ? "Rename organization" : "New organization");
+  const d = ctx.dialog(org ? uiText("Rename organization") : uiText("New organization"));
   d.body.append(
     form(
       async (v) => {
@@ -392,25 +393,25 @@ function orgEditor(ctx, org) {
         else await ctx.api.post("/api/organizations", v);
         ctx.state.access = await ctx.api.get("/api/access", { force: true });
         await d.close(true);
-        ctx.toast("บันทึกองค์กรแล้ว");
+        ctx.toast(uiText("Organization saved"));
         await ctx.reload();
       },
-      field("Organization name", "name", {
+      field(uiText("Organization name"), "name", {
         value: org?.name || "",
         required: true,
         maxLength: 80,
       }),
-      h("div", { class: "form-actions" }, submit("Save organization")),
+      h("div", { class: "form-actions" }, submit(uiText("Save organization"))),
     ),
   );
 }
 function invite(ctx, data) {
-  const d = ctx.dialog("Invite a teammate", { wide: true });
+  const d = ctx.dialog(uiText("Invite a teammate"), { wide: true });
   const grants = membershipEditor(ctx, data);
-  const role = field("Role", "role", {
+  const role = field(uiText("Role"), "role", {
     choices: [
-      ["user", "Member — permissions per organization"],
-      ["master", "Master — all organizations"],
+      ["user", uiText("Member — permissions per organization")],
+      ["master", uiText("Master — all organizations")],
     ],
   });
   role.control.onchange = () => {
@@ -427,10 +428,10 @@ function invite(ctx, data) {
         await d.close(true);
         const url = new URL("/invite", location.origin);
         url.searchParams.set("token", r.token);
-        secretReveal("Invitation link — คัดลอกตอนนี้", url.href);
-        ctx.toast("สร้างคำเชิญแล้ว ลิงก์มีอายุ 48 ชั่วโมง");
+        secretReveal(uiText("Invitation link — copy it now"), url.href);
+        ctx.toast(uiText("Invitation created. The link expires in 48 hours."));
       },
-      field("Email", "email", {
+      field(uiText("Email"), "email", {
         type: "email",
         required: true,
         maxLength: 254,
@@ -438,18 +439,18 @@ function invite(ctx, data) {
       }),
       role,
       grants.root,
-      h("div", { class: "form-actions" }, submit("Create invitation link")),
+      h("div", { class: "form-actions" }, submit(uiText("Create invitation link"))),
     ),
   );
 }
 function editMember(ctx, data, user) {
-  const d = ctx.dialog("Edit access · " + user.email, { wide: true });
+  const d = ctx.dialog(uiText("Edit access · ") + user.email, { wide: true });
   const grants = membershipEditor(
     ctx,
     data,
     (data.memberships || []).filter((m) => m.userId === user.id),
   );
-  const role = field("Role", "role", {
+  const role = field(uiText("Role"), "role", {
     choices: ["user", "master"],
     value: user.role,
   });
@@ -462,9 +463,9 @@ function editMember(ctx, data, user) {
       async (v) => {
         if (
           !(await ctx.confirm(
-            "บันทึกสิทธิ์สมาชิก?",
-            `${user.email} · ${v.role} · ${v.status} การลดสิทธิ์มีผลต่อ session และ tokens`,
-            "Save access",
+            uiText("Save member permissions?"),
+            uiText("{0} · {1} · {2}. Reduced permissions apply to active sessions and tokens.", user.email, v.role, v.status),
+            uiText("Save access"),
           ))
         )
           return;
@@ -474,20 +475,20 @@ function editMember(ctx, data, user) {
           memberships: v.role === "master" ? [] : grants.collect(),
         });
         await d.close(true);
-        ctx.toast("บันทึกสิทธิ์แล้ว");
+        ctx.toast(uiText("Permissions saved"));
         await ctx.reload();
       },
       h(
         "div",
         { class: "form-columns" },
         role,
-        field("Status", "status", {
+        field(uiText("Status"), "status", {
           choices: ["active", "disabled"],
           value: user.status,
         }),
       ),
       grants.root,
-      h("div", { class: "form-actions" }, submit("Save access")),
+      h("div", { class: "form-actions" }, submit(uiText("Save access"))),
     ),
   );
 }

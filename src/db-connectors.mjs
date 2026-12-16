@@ -24,7 +24,13 @@ export function validateDatabaseConnectionInput(input) {
   if ((provider === 'postgresql' || provider === 'mysql' || provider === 'mongodb') && !database) {
     throw new InputError('Database name is required for this provider.');
   }
-  return { provider, name, host, port, database, username, password, tls };
+  return { provider, name, host, port, database, username, password, tls, organizationId: validateOrganizationId(input?.organizationId) };
+}
+
+export function validateOrganizationId(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 64) throw new InputError('Organization is invalid.');
+  return value;
 }
 
 export function publicDatabaseConnection(connection) {
@@ -38,6 +44,7 @@ export function publicDatabaseConnection(connection) {
     database: connection.database,
     username: connection.username,
     tls: Boolean(connection.tls),
+    organizationId: connection.organizationId ?? null,
     hasPassword: Boolean(connection.encryptedSecret),
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,

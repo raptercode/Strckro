@@ -425,10 +425,10 @@ test('turning off or on shows as in progress with its own label, and the confirm
 test('the application sheet offers Turn off / Turn on and blocks release actions while off', async () => {
   const screen = await readFile(new URL('../public/ui/screens/release.js', import.meta.url), 'utf8');
   assert.match(screen, /"\/stop" : "\/start"/);
-  assert.match(screen, /isOff\(p\) \? "Turn on" : "Turn off"/);
+  assert.match(screen, /isOff\(p\) \? uiText\("Turn on"\) : uiText\("Turn off"\)/);
   assert.equal((screen.match(/"data-needs-on": "true"/g) ?? []).length, 2, 'Create release and Restart app are blocked while off');
   assert.match(screen, /stopConfirmation\(p\)/);
   const workspace = await readFile(new URL('../public/ui/screens/workspace.js', import.meta.url), 'utf8');
-  assert.match(workspace, /\["off", "Off"\]/);
+  assert.match(workspace, /\["off", uiText\("Off"\)\]/);
   assert.match(workspace, /off: 0/);
 });

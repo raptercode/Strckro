@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, createPublicKey } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { nodeMajorForProject } from '../scripts/node-versions.mjs';
@@ -366,4 +367,18 @@ test('installer ships every module the root helper imports, including the mail d
   }
   assert.match(script, /--check "\$STAGING_ROOT\/scripts\/mail-delivery-log\.mjs"/);
   assert.match(script, /-f scripts\/mail-delivery-log\.mjs &&/);
+});
+
+test('both installation guides pin the Ed25519 key that verifies release manifests', async () => {
+  const load = path => readFile(new URL(path, import.meta.url), 'utf8');
+  const publicKey = await load('../scripts/dashboard-portal-update-public.pem');
+  const bootstrap = await load('../install.sh');
+  assert.ok(bootstrap.includes(publicKey.trim().replace(/\r\n/g, '\n')));
+  const der = createPublicKey(publicKey).export({ type: 'spki', format: 'der' });
+  const fingerprint = createHash('sha256').update(der).digest('hex');
+  for (const path of ['../README.md', '../README.th.md']) {
+    const guide = await load(path);
+    assert.ok(guide.includes(fingerprint));
+    assert.match(guide, /sha256sum --check --strict install.sh.sha256\s+bash .\/install.sh --version/);
+  }
 });

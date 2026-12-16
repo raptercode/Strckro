@@ -1,35 +1,36 @@
+import { uiText } from "./i18n.js";
 // Runtimes, frameworks and their logos. Pure data: no DOM, so it can be tested
 // in Node. `frameworks` must stay in step with PROJECT_FRAMEWORKS in
 // src/core.mjs, which the server uses to validate; a test compares them.
 export const runtimes = Object.freeze({
   node: {
     label: "Node.js",
-    detail: "ใช้ npm หรือ pnpm ตามโปรเจกต์ · pnpm ต้องติดตั้งก่อนใช้งาน",
+    detail: uiText("Uses npm or pnpm according to the project settings. Install pnpm before use."),
     logo: "node",
   },
   bun: {
     label: "Bun",
-    detail: "ติดตั้ง dependencies และรัน package script ด้วย Bun ใน systemd",
+    detail: uiText("Install dependencies and run package scripts with Bun under systemd"),
     logo: "bun",
   },
   go: {
     label: "Go",
-    detail: "build เป็น binary และรันด้วย systemd",
+    detail: uiText("Build a binary and run it under systemd"),
     logo: "go",
   },
   python: {
     label: "Python",
-    detail: "ติดตั้งและรันใน .venv ด้วย user ของโปรเจกต์",
+    detail: uiText("Install and run in .venv as the project user"),
     logo: "python",
   },
   php: {
     label: "PHP",
-    detail: "Composer และ PHP built-in server ใน systemd",
+    detail: uiText("Composer and the PHP built-in server under systemd"),
     logo: "php",
   },
   "docker-compose": {
     label: "Docker Compose",
-    detail: "Compose ที่ผ่าน policy check ก่อน activate",
+    detail: uiText("Validate the Compose policy before activation"),
     logo: "docker",
   },
 });

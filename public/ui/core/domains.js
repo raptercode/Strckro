@@ -1,29 +1,30 @@
+import { uiText } from "./i18n.js";
 export function domainDnsStatus(result) {
   const labels = {
-    ok: "DNS ถูกต้อง",
-    proxied: "DNS ผ่าน Cloudflare",
-    mismatch: "DNS ยังไม่ตรง",
-    unresolved: "ยังไม่พบ DNS",
-    error: "ตรวจ DNS ไม่สำเร็จ",
-    checking: "กำลังตรวจ DNS",
+    ok: uiText("DNS verified"),
+    proxied: uiText("DNS proxied by Cloudflare"),
+    mismatch: uiText("DNS mismatch"),
+    unresolved: uiText("DNS record missing"),
+    error: uiText("DNS check failed"),
+    checking: uiText("Checking DNS"),
   };
-  return labels[result?.status] || "รอตรวจ DNS";
+  return labels[result?.status] || uiText("DNS check pending");
 }
 export function domainProxyStatus(result) {
   return result?.proxy?.detected || result?.status === "proxied"
-    ? "Proxy: เปิด (Cloudflare)"
+    ? uiText("Proxy enabled (Cloudflare)")
     : result?.resolved?.length
-      ? "Proxy: ไม่พบ Cloudflare"
-      : "Proxy: ยังตรวจไม่ได้";
+      ? uiText("Cloudflare proxy not detected")
+      : uiText("Proxy status unknown");
 }
 export function domainReadiness(dns, edge) {
   if (["mismatch", "unresolved", "error"].includes(dns?.status))
-    return { label: "Invalid Configuration", variant: "needs" };
+    return { label: uiText("Invalid Configuration"), variant: "needs" };
   return edge?.passed &&
     edge?.tls?.status === "valid" &&
     ["ok", "proxied"].includes(dns?.status)
-    ? { label: "Valid Configuration", variant: "ready" }
-    : { label: "Pending Verification", variant: "muted" };
+    ? { label: uiText("Valid Configuration"), variant: "ready" }
+    : { label: uiText("Pending Verification"), variant: "muted" };
 }
 export function domainDnsRecords(hostname, result) {
   const addresses = result?.expected || [];
@@ -39,33 +40,33 @@ export const MAX_DOMAINS = 10;
 // One sentence on what to do next, for the DNS status of a domain.
 export function domainDetail(result) {
   if (result?.status === "proxied")
-    return "ตรวจพบ Cloudflare Proxy เปิดอยู่ สามารถกด Verify และออก TLS โดยเปิด Proxy ไว้ได้ เนื่องจาก Proxy ซ่อน IP ปลายทาง ให้ตรวจว่า Origin ใน Cloudflare ชี้มาที่ IP ด้านล่าง";
+    return uiText("Cloudflare proxy is enabled. You can verify and issue TLS while it is active. Check that the origin in Cloudflare points to the IP below.");
   if (result?.status === "ok")
-    return "DNS ชี้มาที่ host นี้แล้ว กด Verify เพื่อเปิดใช้งาน Nginx และ TLS";
+    return uiText("DNS points to this host. Select Verify to enable Nginx and TLS.");
   if (result?.status === "unresolved")
-    return "ยังไม่พบ DNS record ตั้งค่าตามตารางแล้วกด Verify อีกครั้ง การกระจาย DNS อาจใช้เวลา";
+    return uiText("No DNS record found yet. Set the records below, allow time for propagation, then select Verify again.");
   if (result?.status === "mismatch")
-    return "DNS ปัจจุบันยังไม่ตรงกับ host นี้ เปลี่ยนค่า record ตามตารางแล้วกด Verify อีกครั้ง";
-  return result?.detail || "เพิ่มโดเมนแล้ว กำลังตรวจ DNS และ TLS";
+    return uiText("DNS points to a different host. Update the records below, then select Verify again.");
+  return result?.detail || uiText("Domain added. Checking DNS and TLS.");
 }
 // TLS is the origin's own certificate, apart from what a CDN shows visitors.
 export function domainTls(edge) {
   const tls = edge?.tls;
-  if (tls?.status === "valid") return { text: "TLS: พร้อม", ready: true };
-  if (edge?.status === "not-loaded") return { text: "TLS: รอ Verify", ready: false };
+  if (tls?.status === "valid") return { text: uiText("TLS ready"), ready: true };
+  if (edge?.status === "not-loaded") return { text: uiText("TLS awaiting verification"), ready: false };
   if (tls?.status === "invalid")
-    return { text: "TLS: certificate ไม่ผ่าน", ready: false };
+    return { text: uiText("TLS certificate failed verification"), ready: false };
   if (tls?.status === "unreachable")
-    return { text: "TLS: ต่อ origin ไม่ได้", ready: false };
+    return { text: uiText("TLS origin unreachable"), ready: false };
   if (edge?.status === "checking")
-    return { text: "TLS: กำลังตรวจ", ready: false };
-  return { text: "TLS: ยังไม่พร้อม", ready: false };
+    return { text: uiText("Checking TLS"), ready: false };
+  return { text: uiText("TLS pending"), ready: false };
 }
 export function domainError(error) {
   if (error.message === "Enter a valid DNS hostname.")
-    return new Error("กรอก hostname เช่น api.example.com โดยไม่ใส่ https:// หรือ path");
+    return new Error(uiText("Enter a hostname such as api.example.com without a scheme or path."));
   if (/failed to fetch|networkerror/i.test(error.message))
-    return new Error("เชื่อมต่อ Portal ไม่สำเร็จ ลอง Refresh เพื่อตรวจว่ารายการถูกบันทึกแล้วหรือไม่");
+    return new Error(uiText("Could not reach the portal. Refresh to check whether your changes were saved."));
   return error;
 }
 // A domain removal that the host refused: the saved list no longer holds a

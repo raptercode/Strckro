@@ -4,7 +4,10 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InputError } from '../src/core.mjs';
-import { QUERY_MAX_ROWS, driverAvailability, loadDriver, parseRedisCommand, runDatabaseQuery, statementIsReadOnly } from '../src/db-query.mjs';
+import { randomUUID } from 'node:crypto';
+import { hashPassword } from '../src/auth.mjs';
+import { QUERY_MAX_ROWS, classifyStatement, driverAvailability, loadDriver, parseRedisCommand, runDatabaseQuery, statementIsReadOnly } from '../src/db-query.mjs';
+import { start, login, request } from './support/server.mjs';
 import { createApplication } from '../src/server.mjs';
 
 const missingModule = () => { const error = new Error('not found'); error.code = 'ERR_MODULE_NOT_FOUND'; throw error; };
@@ -167,4 +170,134 @@ test('database query API enforces session and CSRF, and audits metadata without 
   assert.ok(event);
   assert.match(event.detail, /1 row\(s\) in 7 ms/);
   assert.doesNotMatch(JSON.stringify(event), /secret_column/);
+});
+
+test('a statement is a read only when nothing in it can change data', () => {
+  const kind = (provider, statement) => classifyStatement(provider, statement).kind;
+  // Text inside strings, comments and quoted names is data, not SQL.
+  assert.equal(kind('postgresql', "select 'delete' as update_date from t -- drop table t"), 'read');
+  assert.equal(kind('mysql', 'select `update` from t # delete'), 'read');
+  assert.equal(kind('postgresql', '(select 1) union (select 2);'), 'read');
+  // Writes that begin like reads.
+  assert.deepEqual(classifyStatement('postgresql', 'with gone as (delete from t returning *) select * from gone'), { kind: 'write', keyword: 'DELETE', statements: 1 });
+  assert.equal(kind('postgresql', 'select * into copy from t'), 'write');
+  assert.equal(kind('postgresql', 'select * from t for update'), 'write');
+  assert.equal(kind('postgresql', 'explain analyze update t set a = 1'), 'write');
+  // A second statement is never a read, however the first one is quoted:
+  // it could end the read-only transaction and then write.
+  assert.equal(kind('postgresql', 'select 1; delete from t'), 'write');
+  assert.equal(kind('postgresql', "select 'a\\'; commit; delete from t; --'"), 'write');
+  assert.equal(kind('postgresql', "select E'\\''; commit; delete from t; --"), 'write');
+  assert.equal(kind('postgresql', 'select 1 as a$b$; commit; delete from t; select 2 as c$b$'), 'write');
+  assert.deepEqual(classifyStatement('postgresql', "select ';' ; select 2"), { kind: 'write', keyword: ';', statements: 3 });
+  assert.equal(kind('postgresql', '  -- nothing to run'), 'empty');
+  assert.equal(kind('mongodb', '{"aggregate":"a","pipeline":[{"$match":{}},{"$out":"b"}],"cursor":{}}'), 'write');
+  assert.equal(kind('mongodb', '{"explain":{"delete":"a","deletes":[]}}'), 'write');
+  assert.equal(kind('mongodb', '[1]'), 'invalid');
+  assert.equal(kind('redis', 'MEMORY USAGE key'), 'read');
+  assert.equal(kind('redis', 'memory purge'), 'write');
+  assert.equal(kind('redis', 'FLUSHALL'), 'write');
+});
+
+test('SQL reads run inside a read-only transaction and writes do not', async () => {
+  const calls = [];
+  class FakeClient {
+    async connect() {}
+    async query(input) { calls.push(typeof input === 'string' ? input : input.text); return { command: 'X', rowCount: 0, fields: [], rows: [] }; }
+    async end() {}
+  }
+  const postgres = { provider: 'postgresql', host: 'h', port: 5432, database: 'app' };
+  const importer = async () => ({ Client: FakeClient });
+  assert.equal((await runDatabaseQuery({ connection: postgres, statement: 'select 1', importer })).mode, 'read');
+  assert.deepEqual(calls.splice(0), ['BEGIN TRANSACTION READ ONLY', 'select 1']);
+  // Permission to write does not loosen a statement shown as a read.
+  await runDatabaseQuery({ connection: postgres, statement: 'select 1', allowWrite: true, importer });
+  assert.deepEqual(calls.splice(0), ['BEGIN TRANSACTION READ ONLY', 'select 1']);
+  assert.equal((await runDatabaseQuery({ connection: postgres, statement: 'delete from t', allowWrite: true, importer })).mode, 'write');
+  assert.deepEqual(calls.splice(0), ['delete from t']);
+
+  const mysqlCalls = [];
+  const mysqlImporter = async () => ({ createConnection: async () => ({ async query(input) { mysqlCalls.push(typeof input === 'string' ? input : input.sql); return [[], []]; }, async end() {} }) });
+  await runDatabaseQuery({ connection: { provider: 'mysql', host: 'h', port: 3306, database: 'app' }, statement: 'show tables', importer: mysqlImporter });
+  assert.deepEqual(mysqlCalls, ['START TRANSACTION READ ONLY', 'show tables']);
+});
+
+test('database access follows the organization and the read/write permission of each member', async (t) => {
+  const ran = [];
+  const { app, base } = await start({
+    databaseDrivers: async () => ({ postgresql: { package: 'pg', installed: true } }),
+    databaseQuery: async (input) => { ran.push(input); return { provider: 'postgresql', durationMs: 1, columns: [], rows: [], rowCount: 0, command: null, truncated: false, notice: null }; }
+  });
+  t.after(() => app.close());
+  const PASSWORD = 'Database-Test-Password-739!';
+  const password = hashPassword(PASSWORD);
+  const [orgA, orgB, readerId, writerId, outsiderId] = Array.from({ length: 5 }, () => randomUUID());
+  await app.store.update((state) => {
+    state.organizations.push({ id: orgA, name: 'Alpha' }, { id: orgB, name: 'Beta' });
+    for (const [id, email] of [[readerId, 'reader@example.test'], [writerId, 'writer@example.test'], [outsiderId, 'outsider@example.test']]) state.users.push({ id, email, password, role: 'user', status: 'active', authVersion: 1 });
+    state.memberships.push({ userId: readerId, organizationId: orgA, permissions: ['database.read'] }, { userId: writerId, organizationId: orgA, permissions: ['database.write'] }, { userId: outsiderId, organizationId: orgB, permissions: ['database.write'] }, { userId: outsiderId, organizationId: orgA, permissions: ['project.view'] });
+  });
+  const master = await login(base);
+  const reader = await login(base, 'reader@example.test', PASSWORD);
+  const writer = await login(base, 'writer@example.test', PASSWORD);
+  const outsider = await login(base, 'outsider@example.test', PASSWORD);
+  const connection = (name, organizationId) => request(base, '/api/databases', master, 'POST', { name, provider: 'postgresql', host: '127.0.0.1', port: 5432, database: 'app', organizationId });
+  const shared = (await connection('alpha-db', orgA)).body.connection;
+  const hostOnly = (await connection('host-db')).body.connection;
+  assert.equal(shared.organizationName, 'Alpha');
+  assert.deepEqual(shared.access, { read: true, write: true, manage: true });
+  assert.equal((await connection('ghost-db', randomUUID())).status, 400);
+
+  // Members see only what their organization shares, with their own rights.
+  const seen = (await request(base, '/api/databases', reader)).body.connections;
+  assert.deepEqual(seen.map((item) => [item.name, item.access]), [['alpha-db', { read: true, write: false, manage: false }]]);
+  assert.deepEqual((await request(base, '/api/databases', writer)).body.connections[0].access, { read: true, write: true, manage: false });
+  assert.deepEqual((await request(base, '/api/databases', outsider)).body.connections, []);
+  assert.equal((await request(base, '/api/databases', master)).body.connections.length, 2);
+
+  const query = (who, id, statement, allowWrite = false) => request(base, `/api/databases/${id}/query`, who, 'POST', { statement, allowWrite });
+  const check = (who, id, statement) => request(base, `/api/databases/${id}/classify`, who, 'POST', { statement });
+
+  // The check answers before anything runs.
+  assert.deepEqual((await check(reader, shared.id, 'select 1')).body, { ok: true, kind: 'read', keyword: 'SELECT', statements: 1, allowed: true, access: { read: true, write: false, manage: false } });
+  const refused = (await check(reader, shared.id, 'delete from t')).body;
+  assert.deepEqual([refused.kind, refused.keyword, refused.allowed], ['write', 'DELETE', false]);
+  assert.equal((await check(writer, shared.id, 'delete from t')).body.allowed, true);
+  assert.equal(ran.length, 0);
+
+  // Read-only member: reads run, writes never reach the database, even when asked for.
+  const read = await query(reader, shared.id, 'select 1');
+  assert.deepEqual([read.status, read.body.mode, ran.at(-1).allowWrite], [200, 'read', false]);
+  const denied = await query(reader, shared.id, 'delete from secret_table', true);
+  assert.equal(denied.status, 403);
+  assert.match(denied.body.error, /read-only/);
+  assert.equal((await query(reader, shared.id, 'select 1; delete from t', true)).status, 403);
+  assert.equal(ran.length, 1);
+
+  // Writer: a write still needs the explicit confirmation flag.
+  const wrote = await query(writer, shared.id, 'delete from t', true);
+  assert.deepEqual([wrote.status, wrote.body.mode, ran.at(-1).allowWrite], [200, 'write', true]);
+
+  // Other organizations and host-only connections do not exist for a member.
+  assert.equal((await query(outsider, shared.id, 'select 1')).status, 404);
+  assert.equal((await query(writer, hostOnly.id, 'select 1')).status, 404);
+  assert.equal((await check(writer, hostOnly.id, 'select 1')).status, 404);
+  assert.equal((await request(base, `/api/databases/${shared.id}`, writer, 'PATCH', { organizationId: orgB })).status, 403);
+  assert.equal((await request(base, `/api/databases/${shared.id}`, writer, 'DELETE')).status, 403);
+
+  // A Master moves the connection; access follows at once.
+  const moved = await request(base, `/api/databases/${shared.id}`, master, 'PATCH', { organizationId: orgB });
+  assert.equal(moved.body.connection.organizationName, 'Beta');
+  assert.equal((await query(reader, shared.id, 'select 1')).status, 404);
+  assert.equal((await query(outsider, shared.id, 'select 1')).status, 200);
+  assert.equal((await request(base, `/api/databases/${shared.id}`, master, 'PATCH', { organizationId: null })).body.connection.organizationId, null);
+  assert.equal((await query(outsider, shared.id, 'select 1')).status, 404);
+
+  const audit = app.store.snapshot().audit;
+  const refusal = audit.find((event) => event.action === 'database.write' && event.outcome === 'denied');
+  assert.equal(refusal.actorUserId, readerId);
+  assert.equal(refusal.organizationId, orgA);
+  assert.doesNotMatch(JSON.stringify(audit), /secret_table/);
+  assert.ok(audit.some((event) => event.action === 'database.write' && event.outcome === 'success' && event.actorUserId === writerId));
+  assert.equal(audit.filter((event) => event.action === 'database.access').length, 2);
 });

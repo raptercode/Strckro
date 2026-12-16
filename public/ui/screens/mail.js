@@ -1,3 +1,4 @@
+import { uiText } from "../core/i18n.js";
 // /mail manages the service; /webmail is the standalone reader and composer.
 import { h, link, icon, heading, panel, empty } from "../core/dom.js";
 import {
@@ -23,6 +24,8 @@ export async function mount(ctx) {
 async function workspace(ctx) {
   const webmail = ctx.route.id === "webmail";
   const location = mailLocation(ctx.route.url);
+  const account = webmail ? ctx.state.mailboxSession : null;
+  if (account) Object.assign(location, { view: "inbox", account: true, box: account.id });
   // Keep old mailbox bookmarks working after moving the reader to /webmail.
   if (!webmail && location.view === "inbox" &&
       ["box", "folder", "message", "offset"].some((key) => ctx.route.url.searchParams.has(key))) {
@@ -32,22 +35,24 @@ async function workspace(ctx) {
     return ctx.go(mailHref(location), { replace: true });
   }
   if (!webmail && location.view === "inbox") location.view = "domains";
-  const data = await ctx.api.get("/api/mail", { ttl: 0, force: true });
+  const data = account
+    ? { mail: { domains: [], mailboxes: [account], configure: { status: "configured" } } }
+    : await ctx.api.get("/api/mail", { ttl: 0, force: true });
   if (!ctx.active()) return;
   if (data.mail.configure?.status !== "configured") {
     ctx.root.replaceChildren(
       heading(
-        "Mail",
-        "จัดการบริการเมลของโดเมนคุณ และเปิดอ่าน–เขียนเมลใน Webmail",
-        link("Configure mail", "/mail/setup", "btn primary"),
+        uiText("Mail (Beta)"),
+        uiText("Manage mail for your domains and read or write messages in Webmail."),
+        link(uiText("Configure mail"), "/mail/setup", "btn primary"),
       ),
       panel(
-        "Set up mail on your infrastructure.",
-        "ตรวจ connectivity ตั้ง hostname และวิธีส่ง แล้วเปิดใช้งาน service ครั้งเดียว",
+        uiText("Set up mail on your infrastructure."),
+        uiText("Check connectivity, set the hostname and delivery method, then activate the service."),
         empty(
-          "Mail service is not configured.",
-          "หลังตั้งค่าเสร็จ ใช้หน้านี้จัดการโดเมนและบัญชี แล้วเปิด Webmail เพื่ออ่าน Inbox ดู Sent เขียนและตอบอีเมล",
-          link("Start mail setup →", "/mail/setup", "btn primary"),
+          uiText("Mail service is not configured."),
+          uiText("After setup, manage domains and accounts here. Open Webmail to read, compose and reply to messages."),
+          link(uiText("Start mail setup →"), "/mail/setup", "btn primary"),
         ),
       ),
     );
@@ -66,13 +71,16 @@ async function workspace(ctx) {
     });
   }
 
-  const side = h("aside", { class: "mail-side", "aria-label": "Mail" });
+  const side = h("aside", { class: "mail-side", "aria-label": uiText("Mail") });
   const settingsHead = h("header", { class: "mail-settings-head" });
   const main = h("section", { class: "mail-main" });
   const app = h("div", { class: "mail-app", "data-mode": "mail" }, side, h("div", { class: "mail-stage" }, settingsHead, main));
   const ws = {
     ctx,
     data,
+    account,
+    mailboxPath: (id) => `/api/${account ? "webmail" : "mail"}/mailboxes/${id}`,
+    readOnly: () => Boolean(account && account.sendEnabled === false),
     main,
     folders: [],
     location,
@@ -166,41 +174,46 @@ async function workspace(ctx) {
     const known = new Map(ws.folders.map((item) => [item.id, item]));
     const folderIds = [...standard, ...ws.folders.map((item) => item.id).filter((id) => !standard.includes(id))];
     const unhealthy = mail.domains.filter((item) => domainHealth(item).id !== "ready").length;
-    const alert = unhealthy ? `${unhealthy} โดเมนยังตั้ง DNS ไม่ครบ` : "";
+    const alert = unhealthy ? uiText("{0} domains have incomplete DNS records", unhealthy) : "";
     // Counts are refreshed in the background. Rebuilding identical links would
     // swallow a click that lands between a press and its release.
-    const signature = JSON.stringify([view, folder, mailbox?.id, mail.mailboxes.map((box) => box.id), ws.folders, unhealthy]);
+    const signature = JSON.stringify([view, folder, mailbox?.id, mail.mailboxes, ws.folders, unhealthy]);
     if (signature === painted) return;
     painted = signature;
     side.replaceChildren(
-      h(
+      mailbox?.sendEnabled !== false && h(
         "button",
         {
           type: "button",
           class: "btn primary mail-compose-button",
-          "aria-label": "Compose",
+          "aria-label": uiText("Compose"),
           disabled: !mailbox,
           onclick: () => ws.composer.open(),
         },
         icon("edit"),
-        h("span", {}, "Compose"),
+        h("span", {}, uiText("Compose")),
       ),
       mail.mailboxes.length > 1
         ? h(
             "select",
             {
               class: "mail-account",
-              "aria-label": "Mailbox",
+              "aria-label": uiText("Mailbox"),
               onchange: (event) => ws.show({ view: "inbox", box: event.currentTarget.value, folder: "INBOX" }),
             },
             ...mail.mailboxes.map((box) =>
               h("option", { value: box.id, selected: box.id === mailbox?.id }, `${box.localPart}@${box.domain}`),
             ),
           )
-        : mailbox && h("p", { class: "mail-account-name", title: "Mailbox" }, `${mailbox.localPart}@${mailbox.domain}`),
+        : mailbox && h(
+            "div",
+            { class: account ? "mail-account-active" : "" },
+            h("p", { class: "mail-account-name", title: `${mailbox.localPart}@${mailbox.domain}` }, `${mailbox.localPart}@${mailbox.domain}`),
+            account?.sendEnabled === false && h("small", { class: "muted" }, uiText("Read only")),
+          ),
       h(
         "nav",
-        { class: "mail-nav", "aria-label": "Folders" },
+        { class: "mail-nav", "aria-label": uiText("Folders") },
         ...folderIds.map((id) =>
           entry(folderIcon(id), folderLabel(id), { view: "inbox", folder: id }, {
             // Unread mail is what the reader acts on; Drafts shows how many are waiting.
@@ -209,10 +222,10 @@ async function workspace(ctx) {
           }),
         ),
       ),
-      h(
+      !account && h(
         "nav",
-        { class: "mail-nav mail-nav-foot", "aria-label": "Settings" },
-        link([icon("settings"), h("span", {}, "Mail settings")], "/mail", "mail-nav-item", { target: "_blank", rel: "noopener" }),
+        { class: "mail-nav mail-nav-foot", "aria-label": uiText("Settings") },
+        link([icon("settings"), h("span", {}, uiText("Mail settings"))], "/mail", "mail-nav-item", { target: "_blank", rel: "noopener" }),
       ),
     );
     settingsHead.replaceChildren(
@@ -225,14 +238,14 @@ async function workspace(ctx) {
           rel: "noopener",
         },
         icon("mail"),
-        h("span", {}, "Open Webmail ↗"),
+        h("span", {}, uiText("Open Webmail ↗")),
       ),
       h(
         "nav",
-        { class: "mail-tabs", "aria-label": "Mail settings" },
-        tab("globe", "Domains", { view: "domains" }, { current: view === "domains", alert }),
-        tab("users", "Mailboxes", { view: "mailboxes" }, { current: view === "mailboxes" }),
-        tab("server", "Server", { view: "server" }, { current: view === "server" }),
+        { class: "mail-tabs", "aria-label": uiText("Mail settings") },
+        tab("globe", uiText("Domains"), { view: "domains" }, { current: view === "domains", alert }),
+        tab("users", uiText("Mailboxes"), { view: "mailboxes" }, { current: view === "mailboxes" }),
+        tab("server", uiText("Server"), { view: "server" }, { current: view === "server" }),
       ),
     );
   }
@@ -270,7 +283,7 @@ async function workspace(ctx) {
   ctx.onDispose(() => document.removeEventListener("keydown", onKey));
 
   // The page heading is kept for assistive technology and the document title only.
-  ctx.root.replaceChildren(h("h1", { class: "mail-title" }, webmail ? "Webmail" : "Mail settings"), app);
+  ctx.root.replaceChildren(h("h1", { class: "mail-title" }, webmail ? "Webmail" : uiText("Mail settings")), app);
   render();
   // The unread count belongs in the sidebar on every view, not only on the inbox.
   if (ws.location.view !== "inbox" && ws.mailbox())

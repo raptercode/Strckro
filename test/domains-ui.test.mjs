@@ -24,17 +24,17 @@ test("a domain is valid only when DNS, the origin check and its certificate all 
 });
 
 test("DNS, Cloudflare proxy and origin TLS are reported separately", () => {
-  assert.equal(domainDnsStatus({ status: "proxied" }), "DNS ผ่าน Cloudflare");
-  assert.equal(domainDnsStatus(undefined), "รอตรวจ DNS");
-  assert.equal(domainProxyStatus({ status: "proxied" }), "Proxy: เปิด (Cloudflare)");
-  assert.equal(domainProxyStatus({ proxy: { detected: true } }), "Proxy: เปิด (Cloudflare)");
-  assert.equal(domainProxyStatus({ resolved: ["192.0.2.1"] }), "Proxy: ไม่พบ Cloudflare");
-  assert.equal(domainProxyStatus({}), "Proxy: ยังตรวจไม่ได้");
-  assert.deepEqual(domainTls({ tls: { status: "valid" } }), { text: "TLS: พร้อม", ready: true });
-  assert.equal(domainTls({ tls: { status: "invalid" } }).text, "TLS: certificate ไม่ผ่าน");
-  assert.equal(domainTls({ tls: { status: "unreachable" } }).text, "TLS: ต่อ origin ไม่ได้");
-  assert.equal(domainTls({ status: "not-loaded" }).text, "TLS: รอ Verify");
-  assert.equal(domainTls({ status: "checking" }).text, "TLS: กำลังตรวจ");
+  assert.equal(domainDnsStatus({ status: "proxied" }), "DNS proxied by Cloudflare");
+  assert.equal(domainDnsStatus(undefined), "DNS check pending");
+  assert.equal(domainProxyStatus({ status: "proxied" }), "Proxy enabled (Cloudflare)");
+  assert.equal(domainProxyStatus({ proxy: { detected: true } }), "Proxy enabled (Cloudflare)");
+  assert.equal(domainProxyStatus({ resolved: ["192.0.2.1"] }), "Cloudflare proxy not detected");
+  assert.equal(domainProxyStatus({}), "Proxy status unknown");
+  assert.deepEqual(domainTls({ tls: { status: "valid" } }), { text: "TLS ready", ready: true });
+  assert.equal(domainTls({ tls: { status: "invalid" } }).text, "TLS certificate failed verification");
+  assert.equal(domainTls({ tls: { status: "unreachable" } }).text, "TLS origin unreachable");
+  assert.equal(domainTls({ status: "not-loaded" }).text, "TLS awaiting verification");
+  assert.equal(domainTls({ status: "checking" }).text, "Checking TLS");
   assert.equal(domainTls(undefined).ready, false);
 });
 
@@ -48,14 +48,14 @@ test("DNS records list IPv4 as required and IPv6 as optional when both exist", (
   );
   assert.equal(domainDnsRecords("v6.example.test", { expected: ["2001:db8::1"] })[0].optional, false);
   assert.deepEqual(domainDnsRecords("x.example.test", undefined), []);
-  assert.match(domainDetail({ status: "proxied" }), /Cloudflare Proxy/);
-  assert.match(domainDetail({ status: "unresolved" }), /กด Verify อีกครั้ง/);
+  assert.match(domainDetail({ status: "proxied" }), /Cloudflare proxy/i);
+  assert.match(domainDetail({ status: "unresolved" }), /select Verify again/);
   assert.equal(domainDetail({ detail: "ผลจาก server" }), "ผลจาก server");
 });
 
-test("errors are explained in plain Thai, and a refused removal can be retried", () => {
+test("errors are explained in the selected language, and a refused removal can be retried", () => {
   assert.match(domainError(new Error("Enter a valid DNS hostname.")).message, /api\.example\.com/);
-  assert.match(domainError(new Error("Failed to fetch")).message, /ลอง Refresh/);
+  assert.match(domainError(new Error("Failed to fetch")).message, /Refresh/);
   const other = new Error("Another error");
   assert.equal(domainError(other), other);
   assert.equal(MAX_DOMAINS, 10);

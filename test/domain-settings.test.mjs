@@ -25,11 +25,11 @@ test('replacing or shrinking domains renews the existing certificate with exactl
 });
 
 test('saved DNS success is not labelled as a ready website', () => {
-  assert.equal(domainDnsStatus({ status: 'ok' }), 'DNS ถูกต้อง');
+  assert.equal(domainDnsStatus({ status: 'ok' }), 'DNS verified');
   assert.equal(domainReadiness({ status: 'ok' }, { passed: true }).label, 'Pending Verification');
   assert.equal(domainReadiness({ status: 'proxied' }, { passed: true, tls: { status: 'valid' } }).label, 'Valid Configuration');
-  assert.equal(domainProxyStatus({ status: 'proxied' }), 'Proxy: เปิด (Cloudflare)');
-  assert.equal(domainProxyStatus({ status: 'unresolved' }), 'Proxy: ยังตรวจไม่ได้');
+  assert.equal(domainProxyStatus({ status: 'proxied' }), 'Proxy enabled (Cloudflare)');
+  assert.equal(domainProxyStatus({ status: 'unresolved' }), 'Proxy status unknown');
   assert.deepEqual(domainDnsRecords('app.example.test', { expected: ['192.0.2.1', '2001:db8::1'] }), [
     { type: 'A', name: 'app.example.test', value: '192.0.2.1', optional: false },
     { type: 'AAAA', name: 'app.example.test', value: '2001:db8::1', optional: true }

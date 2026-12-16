@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Database console by organization: a Master shares a connection with an organization, and members run it with the new `database.read` or `database.write` permission. The console checks each statement as read or write while typing, refuses writes for read-only members, confirms writes, and runs SQL reads in a read-only transaction. Adds quick starts (list tables, browse a table), recent statements and CSV copy. See [access control](how-to/access-control.md#database-console). Not yet verified against a real PostgreSQL, MySQL, MongoDB or Redis server.
+- Publish the Portal and web applications through Cloudflare Tunnel from **Infrastructure → Cloudflare Tunnel**, with a Cloudflare API token; `strckro.sh --tunnel` installs on a host without a public address. See [the guide](how-to/cloudflare-tunnel.md) and ADR 0036. Not yet verified against a real Cloudflare account or host.
+
 ## 1.4.0 — 2026-12-01
 
 - Applications open in their own tab with project navigation. Verify requests a certificate per hostname and supports redirected HTTP-01 challenges on existing HTTPS routes. Masters can edit per-application Nginx timeouts, request sizes, buffering and compression.

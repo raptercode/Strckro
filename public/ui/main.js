@@ -1,3 +1,5 @@
+import { languageSwitch } from "./core/language-switch.js";
+import { language, uiText } from "./core/i18n.js";
 import {
   h,
   icon,
@@ -26,10 +28,11 @@ const modules = {
   mail: () => import("./screens/mail.js"),
   access: () => import("./screens/access.js"),
   settings: () => import("./screens/settings.js"),
+  tunnel: () => import("./screens/tunnel.js"),
   auth: () => import("./screens/auth.js"),
 };
 const host = document.querySelector("#strckro");
-const state = { session: null, access: null };
+const state = { session: null, access: null, mailboxSession: null };
 let generation = 0,
   dispose = () => {},
   beforeLeave = null,
@@ -53,12 +56,21 @@ const api = createApi({
     }
   },
 });
+const mailboxApi = createApi({
+  onUnauthorized: () => {
+    if (!state.mailboxSession) return;
+    state.mailboxSession = null;
+    mailboxApi.clear();
+    void start();
+  },
+});
+document.documentElement.lang = language;
 installFeedback();
 const content = h("main", { id: "content", tabIndex: -1 });
 const rail = h("aside", {
   class: "rail",
   id: "rail",
-  "aria-label": "เมนูหลัก",
+  "aria-label": uiText("Main navigation"),
 });
 const scrim = h("div", { class: "rail-scrim", hidden: true });
 const identity = h("span", { class: "identity", role: "img" });
@@ -70,6 +82,7 @@ const navIcons = {
   "/activity": "activity",
   "/setup": "server",
   "/databases": "database",
+  "/tunnel": "plug",
   "/mail": "mail",
   "/members": "users",
   "/credentials": "key",
@@ -93,35 +106,35 @@ const themeButton = button(
     paintTheme();
   },
   "icon",
-  { "aria-label": "สลับธีม" },
+  { "aria-label": uiText("Toggle theme") },
 );
 paintTheme();
 const menuButton = button(
   icon("menu"),
   () => setRail(!rail.hasAttribute("data-open")),
   "icon strip-menu",
-  { "aria-label": "เมนู", "aria-controls": "rail", "aria-expanded": "false" },
+  { "aria-label": uiText("Menu"), "aria-controls": "rail", "aria-expanded": "false" },
 );
 const searchButton = button(
   [
     icon("search"),
-    h("span", {}, "ค้นหาหรือไปที่…"),
+    h("span", {}, uiText("Search or go to…")),
     h("kbd", {}, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"),
   ],
   openSearch,
   "search-button",
-  { "aria-label": "ค้นหาใน workspace" },
+  { "aria-label": uiText("Search workspace") },
 );
 const globalCreate = link(
-  [icon("plus"), h("span", {}, "New application")],
+  [icon("plus"), h("span", {}, uiText("New application"))],
   "/projects/new",
   "btn primary global-create",
-  { "aria-label": "New application" },
+  { "aria-label": uiText("New application") },
 );
 const shell = h(
   "div",
   { class: "app" },
-  h("a", { href: "#content", class: "skip" }, "ข้ามไปเนื้อหา"),
+  h("a", { href: "#content", class: "skip" }, uiText("Skip to content")),
   h(
     "header",
     { class: "strip" },
@@ -140,28 +153,40 @@ const shell = h(
       "div",
       { class: "head-actions" },
       mode,
-      link([icon("back"), h("span", {}, "Control panel")], "/mail", "btn ghost webmail-control", { target: "_blank", rel: "noopener", "aria-label": "Control panel" }),
+      link([icon("back"), h("span", {}, uiText("Control panel"))], "/mail", "btn ghost webmail-control", { target: "_blank", rel: "noopener", "aria-label": uiText("Control panel") }),
       globalCreate,
+      languageSwitch({ canLeave: async () => {
+        if (beforeLeave && !await beforeLeave()) return false;
+        if (!await closeDialogs()) return false;
+        beforeLeave = null;
+        return true;
+      } }),
       themeButton,
       button(
         icon("logout"),
         async () => {
           if (
             !(await confirm(
-              "ออกจากระบบ?",
-              "คุณสามารถเข้าสู่ระบบใหม่ได้ทุกเมื่อ",
-              "ออกจากระบบ",
+              uiText("Sign out?"),
+              uiText("You can sign in again at any time."),
+              uiText("Sign out"),
             ))
           )
             return;
-          await api.post("/api/logout");
-          api.clear();
+          if (state.mailboxSession) {
+            await mailboxApi.post("/api/webmail/logout");
+            mailboxApi.clear();
+            state.mailboxSession = null;
+          } else {
+            await api.post("/api/logout");
+            api.clear();
+          }
           state.access = null;
           state.session = null;
           await start();
         },
         "icon",
-        { "aria-label": "ออกจากระบบ" },
+        { "aria-label": uiText("Sign out") },
       ),
       identity,
     ),
@@ -179,7 +204,7 @@ function drawNavigation(route) {
   const groups = navigation(state.access);
   page.kicker =
     (groups.find((g) => g.id === route.group) || groups[0])?.label ||
-    "Workspace";
+    uiText("Workspace");
   rail.replaceChildren(
     ...groups.map((group) =>
       h(
@@ -207,19 +232,21 @@ function drawNavigation(route) {
       "div",
       { class: "rail-foot" },
       link(
-        [icon("terminal"), h("span", {}, "CLI & AI access")],
+        [icon("terminal"), h("span", {}, uiText("CLI & AI access"))],
         "/settings/account#cli-access",
         "rail-link",
       ),
-      h("small", {}, "Self-hosted"),
+      h("small", {}, uiText("Self-hosted")),
     ),
   );
-  const email = state.access?.user?.email || "";
+  const email = state.mailboxSession
+    ? `${state.mailboxSession.localPart}@${state.mailboxSession.domain}`
+    : state.access?.user?.email || "";
   identity.textContent = (email.trim()[0] || "?").toUpperCase();
   identity.title = email;
-  identity.setAttribute("aria-label", email || "Account");
+  identity.setAttribute("aria-label", email || uiText("Account"));
   mode.textContent =
-    state.session?.mode === "host" ? "Host connected" : "Local sandbox";
+    state.session?.mode === "host" ? uiText("Host connected") : uiText("Local sandbox");
   mode.classList.toggle("sandbox", state.session?.mode !== "host");
   globalCreate.hidden = !can(state.access, "project.create");
 }
@@ -235,7 +262,11 @@ async function go(
   if (!force && beforeLeave && !(await beforeLeave())) return false;
   if (!(await closeDialogs())) return false;
   const route = routeFor(url);
-  if (route.master && state.access?.user?.role !== "master")
+  if (state.mailboxSession && route.id !== "webmail") {
+    location.assign(url.href);
+    return;
+  }
+  if (route.master && state.access?.user?.role !== "master" && !state.mailboxSession)
     return go("/projects", { replace: true, force: true });
   dispose();
   beforeLeave = null;
@@ -255,9 +286,10 @@ async function go(
   shell.classList.toggle("project-shell", Boolean(route.slug && ["application", "logs", "project-form"].includes(route.id)));
   const webmail = route.id === "webmail";
   shell.classList.toggle("webmail-shell", webmail);
+  shell.classList.toggle("mailbox-session", Boolean(state.mailboxSession));
   const brand = shell.querySelector(".brand");
   brand.querySelector("strong").replaceChildren(webmail ? "strckro mail" : "strckro", h("i", {}, "."));
-  brand.setAttribute("href", webmail ? "/webmail" : "/");
+  brand.setAttribute("href", state.mailboxSession ? "/webmail?account=1" : webmail ? "/webmail" : "/");
   brand.setAttribute("aria-label", webmail ? "Strckro Mail" : "Strckro");
   drawNavigation(route);
   const root = h("section", { class: "screen", "data-screen": route.id });
@@ -266,9 +298,9 @@ async function go(
   if (route.id === "not-found") {
     root.append(
       empty(
-        "ไม่พบหน้านี้",
-        "เลือกหน้าอื่นจากแถบนำทาง",
-        link("Applications", "/projects", "btn primary"),
+        uiText("Page not found"),
+        uiText("Choose a page from the navigation."),
+        link(uiText("Applications"), "/projects", "btn primary"),
       ),
     );
     return;
@@ -279,7 +311,7 @@ async function go(
   const ctx = {
     root,
     route,
-    api,
+    api: state.mailboxSession ? mailboxApi : api,
     state,
     go,
     toast,
@@ -292,9 +324,9 @@ async function go(
       beforeLeave = value
         ? () =>
             confirm(
-              "มีการแก้ไขที่ยังไม่บันทึก",
-              "ทิ้งการแก้ไขแล้วไปหน้าอื่นหรือไม่?",
-              "ทิ้งการแก้ไข",
+              uiText("You have unsaved changes"),
+              uiText("Discard your changes and leave this page?"),
+              uiText("Discard changes"),
             )
         : null;
     },
@@ -351,7 +383,7 @@ async function go(
     if (current !== generation) return;
     await screen.mount(ctx);
     if (!ctx.active()) return;
-    const title = root.querySelector("h1")?.textContent || "Workspace";
+    const title = root.querySelector("h1")?.textContent || uiText("Workspace");
     document.title = `${title} · Strckro`;
     root.dataset.ready = "true";
     content.focus({ preventScroll: true });
@@ -381,6 +413,34 @@ async function start() {
     }
     const session = await api.get("/api/session", { force: true, ttl: 0 });
     state.session = session;
+    const route = routeFor(location.href);
+    if (route.id === "webmail" && (route.url.searchParams.get("account") === "1" || session.user?.role !== "master")) {
+      const { mailbox } = await mailboxApi.get("/api/webmail/session", { force: true, ttl: 0 });
+      state.mailboxSession = mailbox;
+      state.access = null;
+      if (mailbox) {
+        if (route.url.searchParams.get("account") !== "1") {
+          route.url.searchParams.set("account", "1");
+        }
+        host.replaceChildren(shell);
+        await go(route.url.href, { replace: true, force: true });
+      } else {
+        dispose();
+        beforeLeave = null;
+        const root = h("div", { id: "auth-root" });
+        host.replaceChildren(root);
+        const auth = await modules.auth();
+        auth.mailboxLogin({
+          root, api: mailboxApi,
+          onSuccess: async () => {
+            authenticating = false;
+            await start();
+          },
+        });
+      }
+      return;
+    }
+    state.mailboxSession = null;
     if (!session.authenticated || session.bootstrapRequired) {
       dispose();
       beforeLeave = null;
@@ -414,7 +474,7 @@ async function openSearch() {
     await commandDialog.close(true);
     return;
   }
-  const d = dialog("Go anywhere", { wide: true });
+  const d = dialog(uiText("Go anywhere"), { wide: true });
   commandDialog = d;
   d.onClosed = () => {
     commandDialog = null;
@@ -423,14 +483,14 @@ async function openSearch() {
   d.node.classList.add("command");
   const input = h("input", {
     type: "search",
-    placeholder: "ค้นหาหน้า แอป หรือองค์กร…",
-    "aria-label": "ค้นหาใน workspace",
+    placeholder: uiText("Search pages, apps or organizations…"),
+    "aria-label": uiText("Search workspace"),
   });
   const list = h("div", { class: "command-list" });
   d.body.append(input, list);
   let projects = [];
   const render = () => {
-    const query = input.value.trim().toLocaleLowerCase("th");
+    const query = input.value.trim().toLocaleLowerCase(language);
     const entries = navigation(state.access)
       .flatMap((g) =>
         g.links.map(([name, path]) => ({ name, path, meta: g.label })),
@@ -446,7 +506,7 @@ async function openSearch() {
     list.replaceChildren(
       ...entries
         .filter((x) =>
-          (x.name + " " + x.meta).toLocaleLowerCase("th").includes(query),
+          (x.name + " " + x.meta).toLocaleLowerCase(language).includes(query),
         )
         .map((x) =>
           link(
@@ -456,7 +516,7 @@ async function openSearch() {
         ),
     );
     if (!list.children.length)
-      list.append(empty("ไม่พบรายการ", "ลองใช้คำค้นหาอื่น"));
+      list.append(empty(uiText("No results"), uiText("Try a different search")));
   };
   input.oninput = render;
   render();

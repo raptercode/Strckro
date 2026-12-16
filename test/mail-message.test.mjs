@@ -95,6 +95,17 @@ test('the list summary works from header fields and a truncated body', () => {
   assert.deepEqual(summarizeMessage(Buffer.alloc(0)).from, { name: '', address: '' });
 });
 
+test('list snippets omit styles from HTML and mislabeled text alternatives', () => {
+  const html = '<style type="text/css">p { color: red }</style><p>Join the workspace</p>';
+  for (const type of ['text/html', 'text/plain']) {
+    const headers = message(['Subject: Invitation', `Content-Type: ${type}`]);
+    assert.equal(summarizeMessage(headers, Buffer.from(html)).snippet, 'Join the workspace');
+    assert.equal(summarizeMessage(headers, Buffer.from(html.slice(0, 32))).snippet, '');
+  }
+  const plain = message(['Subject: Formula', 'Content-Type: text/plain']);
+  assert.equal(summarizeMessage(plain, Buffer.from('Use 2 < 3 as the example.')).snippet, 'Use 2 < 3 as the example.');
+});
+
 test('parsing is bounded in depth and in the number of parts', () => {
   let nested = 'deepest';
   for (let level = 0; level < 30; level += 1) nested = `Content-Type: multipart/mixed; boundary=b${level}\r\n\r\n--b${level}\r\n${nested}\r\n--b${level}--`;

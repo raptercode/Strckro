@@ -16,7 +16,9 @@ export const PERMISSIONS = Object.freeze([
   { id: 'env.write', label: 'แก้ไข Environment', group: 'environment' },
   { id: 'domains.manage', label: 'จัดการโดเมน', group: 'project' },
   { id: 'webhooks.manage', label: 'จัดการ Webhook', group: 'project' },
-  { id: 'audit.read', label: 'อ่านประวัติการทำงาน', group: 'project' }
+  { id: 'audit.read', label: 'อ่านประวัติการทำงาน', group: 'project' },
+  { id: 'database.read', label: 'รันคำสั่งอ่านข้อมูลในฐานข้อมูล', group: 'database' },
+  { id: 'database.write', label: 'รันคำสั่งแก้ไขข้อมูลในฐานข้อมูล', group: 'database' }
 ].map(Object.freeze));
 const permissionIds = PERMISSIONS.map(({ id }) => id);
 export const PERMISSION_PRESETS = Object.freeze({
@@ -90,4 +92,18 @@ export function resolveProjectOrganization(state, project) {
   if (project.organizationId) return state.organizations?.find((item) => item.id === project.organizationId) ?? null;
   // Compatibility for callers that explicitly seed legacy projects after load.
   return state.organizations?.find((item) => item.name === (project.organization || 'Default')) ?? null;
+}
+
+/**
+ * What an account may do with one database connection. A connection without
+ * an organization belongs to the host and only a Master reaches it. Write
+ * includes read: nobody can change rows they are not allowed to see.
+ */
+export function databaseAccess(state, user, connection) {
+  const current = user?.id && state.users?.find((item) => item.id === user.id);
+  if (!connection || !current || current.status !== 'active') return { read: false, write: false, manage: false };
+  if (current.role === 'master') return { read: true, write: true, manage: true };
+  if (!connection.organizationId) return { read: false, write: false, manage: false };
+  const write = canAccess(state, current, connection.organizationId, 'database.write');
+  return { read: write || canAccess(state, current, connection.organizationId, 'database.read'), write, manage: false };
 }

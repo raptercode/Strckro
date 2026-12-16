@@ -1,3 +1,4 @@
+import { uiText } from "../../core/i18n.js";
 // Mail management views: domains, mailboxes and the server itself.
 import {
   h,
@@ -18,10 +19,9 @@ import {
   dnsCheckDue,
   dnsStatus,
   domainHealth,
-  generatePassword,
   mailHref,
 } from "./model.js";
-import { dnsRecords, portReadout, deliveryLabel } from "./parts.js";
+import { dnsRecords, portReadout, deliveryLabel, mailboxPasswordGenerator } from "./parts.js";
 import { secretReveal } from "../../core/overlays.js";
 
 const DNS_RECHECK_MS = 90_000;
@@ -69,11 +69,11 @@ export function domainsView(ws) {
   const remove = async (entry) => {
     const boxes = entry.mailboxCount || 0;
     const accepted = await ctx.confirm(
-      `ลบโดเมน ${entry.domain}?`,
+      uiText("Remove {0}?", entry.domain),
       boxes
-        ? `mailbox ${boxes} กล่องของโดเมนนี้จะถูกลบออกจากระบบด้วย และจะรับ–ส่งอีเมลไม่ได้อีก ไฟล์อีเมลเดิมยังอยู่บน host`
-        : "host จะหยุดรับอีเมลของโดเมนนี้ทันที ไม่ต้องตั้งค่า service ใหม่",
-      "ลบโดเมน",
+        ? uiText("The {0} mailboxes for this domain will lose access and delivery. Existing message files stay on the host.", boxes)
+        : uiText("The host will stop accepting mail for this domain immediately. No service reconfiguration is needed."),
+      uiText("Remove domain"),
       boxes ? entry.domain : undefined,
     );
     if (!accepted) return;
@@ -83,7 +83,7 @@ export function domainsView(ws) {
     open.delete(entry.domain);
     ws.sidebar();
     paint();
-    ctx.toast(`ลบ ${entry.domain} แล้ว`);
+    ctx.toast(uiText("Removed {0}", entry.domain));
   };
 
   function item(entry) {
@@ -114,7 +114,7 @@ export function domainsView(ws) {
           h(
             "small",
             {},
-            `${entry.mailboxCount || 0} mailbox · เพิ่มเมื่อ `,
+            uiText("{0} mailboxes · added ", entry.mailboxCount || 0),
             when(entry.createdAt),
           ),
         ),
@@ -130,7 +130,7 @@ export function domainsView(ws) {
             );
           }),
         ),
-        busy ? badge("กำลังตรวจ DNS", "pending") : badge(health.label, health.tone),
+        busy ? badge(uiText("Checking DNS"), "pending") : badge(health.label, health.tone),
       ),
       h(
         "div",
@@ -139,8 +139,8 @@ export function domainsView(ws) {
           "p",
           { class: health.id === "ready" ? "notice" : "notice warning" },
           health.id === "ready"
-            ? "DNS ครบทุก record โดเมนนี้รับและส่งอีเมลได้เต็มที่"
-            : "โดเมนนี้ใช้งานบน host ได้แล้ว เพิ่ม records ด้านล่างที่ผู้ให้บริการ DNS เพื่อให้อีเมลเข้า–ออกได้จริงและไม่ตกสแปม ระบบจะตรวจซ้ำให้เองโดยไม่ต้องกดอะไร",
+            ? uiText("All DNS records verified. This domain is ready for mail delivery.")
+            : uiText("This domain is active on the host. Publish the DNS records below for delivery and sender authentication. Checks run automatically."),
         ),
         dnsRecords(entry),
         h(
@@ -149,15 +149,15 @@ export function domainsView(ws) {
           h(
             "small",
             {},
-            lastChecked ? ["ตรวจ DNS ล่าสุด ", when(lastChecked)] : "ยังไม่เคยตรวจ DNS",
+            lastChecked ? [uiText("Last DNS check "), when(lastChecked)] : uiText("DNS has never been checked"),
           ),
           h(
             "div",
             { class: "actions" },
-            button("ตรวจ DNS ตอนนี้", () => check(entry.domain, false), "small", {
+            button(uiText("Check DNS now"), () => check(entry.domain, false), "small", {
               disabled: busy || !ws.data.mail.hostname,
             }),
-            button("ลบโดเมน", () => remove(entry), "danger small"),
+            button(uiText("Remove domain"), () => remove(entry), "danger small"),
           ),
         ),
       ),
@@ -178,15 +178,15 @@ export function domainsView(ws) {
         ? domains.map(item)
         : [
             empty(
-              "ยังไม่มีโดเมน",
-              "เพิ่มโดเมนแรกจากช่องด้านบน ที่อยู่อีเมลของโดเมนนั้นจะสร้างได้ทันที",
+              uiText("No domains"),
+              uiText("Add your first domain above to create addresses for it."),
             ),
           ]),
     );
   }
 
   const full = () => ws.data.mail.domains.length >= ws.data.maxDomains;
-  const addButton = submit("Add domain");
+  const addButton = submit(uiText("Add domain"));
   const addForm = form(
     async (values, el) => {
       const domain = values.domain.trim().toLowerCase();
@@ -196,13 +196,13 @@ export function domainsView(ws) {
       addButton.disabled = full();
       ws.sidebar();
       paint();
-      ctx.toast(`เพิ่ม ${domain} แล้ว ใช้งานบน host ได้ทันที`);
+      ctx.toast(uiText("Added {0}. It is active on the host.", domain));
       void check(domain).catch(() => {});
     },
     h(
       "div",
       { class: "inline-form" },
-      field("Domain", "domain", {
+      field(uiText("Domain"), "domain", {
         required: true,
         placeholder: ws.data.suggestions?.domains?.[0] || "example.com",
         autocomplete: "off",
@@ -214,7 +214,7 @@ export function domainsView(ws) {
     h(
       "small",
       {},
-      "เพิ่มแล้วใช้ได้เลย ไม่ต้องรอตรวจ DNS และไม่ต้อง activate mail service ใหม่",
+      uiText("Domains are available immediately. DNS verification and reactivation are not required to create addresses."),
     ),
   );
   addButton.disabled = full();
@@ -229,8 +229,8 @@ export function domainsView(ws) {
         h(
           "div",
           {},
-          h("h2", {}, "Mail domains"),
-          h("p", {}, "โดเมนที่ host นี้รับ–ส่งอีเมลให้ แต่ละโดเมนมี DNS records ของตัวเอง"),
+          h("h2", {}, uiText("Mail domains")),
+          h("p", {}, uiText("Domains managed by this mail host. Each has its own DNS records.")),
         ),
         count,
       ),
@@ -258,9 +258,9 @@ export function mailboxesView(ws) {
     const address = `${mailbox.localPart}@${mailbox.domain}`;
     if (
       !(await ctx.confirm(
-        "ลบ mailbox?",
-        `${address} จะรับ–ส่งและเข้าใช้งานไม่ได้อีก ไฟล์อีเมลเดิมยังอยู่บน host`,
-        "ลบ mailbox",
+        uiText("Delete mailbox?"),
+        uiText("{0} will lose sign-in and mail access. Existing message files stay on the host.", address),
+        uiText("Delete mailbox"),
         address,
       ))
     )
@@ -268,19 +268,19 @@ export function mailboxesView(ws) {
     await ctx.api.delete(`/api/mail/mailboxes/${mailbox.id}`);
     await ws.refresh();
     mailboxesView(ws);
-    ctx.toast(`ลบ ${address} แล้ว`);
+    ctx.toast(uiText("Removed {0}", address));
   };
 
   // Same policy and generator as creating a mailbox. The Portal keeps no password.
-  const changePassword = (mailbox) => {
+  const resetPassword = (mailbox) => {
     const address = `${mailbox.localPart}@${mailbox.domain}`;
-    const d = ctx.dialog(`Change password · ${address}`);
-    const next = field("New password", "password", {
+    const d = ctx.dialog(uiText("Reset password · {0}", address));
+    const next = field(uiText("New password"), "password", {
       type: "password",
       required: true,
       minLength: 12,
       autocomplete: "new-password",
-      hint: "อย่างน้อย 12 ตัวอักษร มีตัวพิมพ์ใหญ่ เล็ก ตัวเลข และสัญลักษณ์ โปรแกรมอีเมลที่ใช้รหัสเดิมต้องเข้าระบบใหม่",
+      hint: uiText("Use at least 12 characters including uppercase, lowercase, a number and a symbol. Mail clients using the old password must sign in again."),
     });
     d.body.append(
       form(
@@ -290,28 +290,39 @@ export function mailboxesView(ws) {
           });
           next.control.value = "";
           await d.close(true);
-          ctx.toast(`เปลี่ยนรหัสผ่านของ ${address} แล้ว`);
+          ctx.toast(uiText("Password updated for {0}", address));
         },
         next,
         h(
           "div",
           { class: "actions spread" },
-          button(
-            "Generate & copy",
-            async () => {
-              next.control.type = "text";
-              next.control.value = generatePassword();
-              await copy(next.control.value);
-            },
-            "small",
-          ),
-          submit("Change password"),
+          mailboxPasswordGenerator(next),
+          submit(uiText("Reset password")),
         ),
       ),
     );
     d.onClosed = () => {
       next.control.value = "";
     };
+  };
+
+  const editPolicy = (mailbox) => {
+    const d = ctx.dialog(uiText("Mailbox policy · {0}@{1}", mailbox.localPart, mailbox.domain));
+    d.body.append(form(
+      async ({ policy }) => {
+        await ctx.api.patch(`/api/mail/mailboxes/${mailbox.id}`, { sendEnabled: policy === "send" });
+        await d.close(true);
+        await ws.refresh();
+        mailboxesView(ws);
+        ctx.toast(uiText("Mailbox policy saved"));
+      },
+      field(uiText("Permissions"), "policy", {
+        value: mailbox.sendEnabled === false ? "read" : "send",
+        choices: [["read", uiText("Read only")], ["send", uiText("Read and send")]],
+        hint: uiText("Read-only mode disables sending through Webmail and SMTP for this account."),
+      }),
+      submit(uiText("Save policy")),
+    ));
   };
 
   rows.append(
@@ -325,27 +336,28 @@ export function mailboxesView(ws) {
               "div",
               {},
               h("strong", {}, address),
-              h("small", {}, mailbox.displayName || "ไม่มีชื่อที่แสดง", " · สร้างเมื่อ ", when(mailbox.createdAt)),
+              h("small", {}, mailbox.displayName || uiText("No display name"), " · ", mailbox.sendEnabled === false ? uiText("Read only") : uiText("Read and send")),
             ),
             h(
               "div",
               { class: "actions" },
-              link("Open Webmail ↗", mailHref({ box: mailbox.id }), "btn small", { target: "_blank", rel: "noopener" }),
-              button("Change password", () => changePassword(mailbox), "small"),
-              button(icon("copy"), () => copy(address), "icon", { "aria-label": `คัดลอก ${address}`, title: "คัดลอกที่อยู่" }),
-              button(icon("trash"), () => remove(mailbox), "icon", { "aria-label": `ลบ ${address}`, title: "ลบ mailbox" }),
+              link(uiText("Open Webmail ↗"), mailHref({ box: mailbox.id }), "btn small", { target: "_blank", rel: "noopener" }),
+              button(uiText("Reset password"), () => resetPassword(mailbox), "small"),
+              button(uiText("Mailbox policy"), () => editPolicy(mailbox), "small"),
+              button(icon("copy"), () => copy(address), "icon", { "aria-label": uiText("Copy {0}", address), title: uiText("Copy address") }),
+              button(icon("trash"), () => remove(mailbox), "icon", { "aria-label": uiText("Delete {0}", address), title: uiText("Delete mailbox") }),
             ),
           );
         })
-      : [empty("ยังไม่มี mailbox", "สร้าง mailbox แรกจากแบบฟอร์มด้านข้าง")]),
+      : [empty(uiText("No mailboxes yet"), uiText("Create your first mailbox using the form."))]),
   );
 
-  const password = field("Password", "password", {
+  const password = field(uiText("Password"), "password", {
     type: "password",
     required: true,
     minLength: 12,
     autocomplete: "new-password",
-    hint: "อย่างน้อย 12 ตัวอักษร ใช้เข้า IMAP / SMTP จากโปรแกรมอีเมล ระบบไม่เก็บและไม่แสดงค่านี้อีก",
+    hint: uiText("Use at least 12 characters. This password signs in to Webmail and mail clients."),
   });
   const create = mail.domains.length
     ? form(
@@ -360,47 +372,39 @@ export function mailboxesView(ws) {
           password.control.type = "password";
           await ws.refresh();
           mailboxesView(ws);
-          ctx.toast(`สร้าง ${result.mailbox.localPart}@${result.mailbox.domain} แล้ว`);
+          ctx.toast(uiText("Created {0}@{1}", result.mailbox.localPart, result.mailbox.domain));
         },
         h(
           "div",
           { class: "address-field" },
-          field("Address", "localPart", {
+          field(uiText("Address"), "localPart", {
             required: true,
             placeholder: "hello",
             autocomplete: "off",
             spellcheck: false,
           }),
           h("span", { "aria-hidden": "true" }, "@"),
-          field("Domain", "domain", {
+          field(uiText("Domain"), "domain", {
             choices: mail.domains.map((entry) => entry.domain),
             required: true,
           }),
         ),
-        field("Display name", "displayName", {
-          placeholder: "ชื่อที่ผู้รับเห็น เช่น Support Team",
+        field(uiText("Display name"), "displayName", {
+          placeholder: uiText("Name shown to recipients, such as Support Team"),
           maxLength: 100,
         }),
         password,
         h(
           "div",
           { class: "actions spread" },
-          button(
-            "Generate & copy",
-            async () => {
-              password.control.type = "text";
-              password.control.value = generatePassword();
-              await copy(password.control.value);
-            },
-            "small",
-          ),
-          submit("Create mailbox"),
+          mailboxPasswordGenerator(password),
+          submit(uiText("Create mailbox")),
         ),
       )
     : empty(
-        "เพิ่มโดเมนก่อน",
-        "mailbox ต้องอยู่ใต้โดเมนที่ host นี้ดูแล",
-        button("ไปที่ Domains", () => ws.show({ view: "domains" }), "primary"),
+        uiText("Add a domain first"),
+        uiText("Mailboxes require a domain managed by this host."),
+        button(uiText("Go to domains"), () => ws.show({ view: "domains" }), "primary"),
       );
 
   ws.tick = null;
@@ -409,11 +413,12 @@ export function mailboxesView(ws) {
       "div",
       { class: "split" },
       panel(
-        "Mailboxes",
-        "เปิดอ่านและเขียนเมลใน Webmail แยกแท็บ หรือใช้โปรแกรมอีเมลผ่าน IMAP",
+        uiText("Mailboxes"),
+        uiText("Manage each mailbox’s password and permissions."),
+        link(uiText("Mailbox sign-in ↗"), "/webmail?account=1", "btn small", { target: "_blank", rel: "noopener" }),
         rows,
       ),
-      panel("New mailbox", "สร้างแล้วรับ–ส่งได้ทันที", create),
+      panel(uiText("New mailbox"), uiText("New mailboxes can send and receive immediately."), create),
     ),
   );
 }
@@ -421,42 +426,42 @@ export function mailboxesView(ws) {
 const CHECK_TONE = { ok: "success", verified: "success", pending: "neutral" };
 
 const REASON_LABEL = {
-  delivered: "ส่งถึงแล้ว",
-  "recipient-unknown": "ไม่มีผู้รับนี้",
-  "mailbox-full": "กล่องผู้รับเต็ม",
-  policy: "ถูกปฏิเสธตาม policy",
-  spam: "ถูกมองว่าเป็นสแปม",
-  greylisted: "Greylisting (ปลายทางให้ลองใหม่)",
-  "rate-limited": "ปลายทางจำกัดอัตรา",
-  connection: "เชื่อมต่อปลายทางไม่ได้",
-  dns: "หา MX / DNS ปลายทางไม่เจอ",
-  tls: "ปัญหา TLS",
-  "message-too-large": "ข้อความใหญ่เกิน",
-  expired: "ค้างในคิวนานเกินไป",
-  other: "อื่น ๆ",
+  delivered: uiText("Delivered"),
+  "recipient-unknown": uiText("Recipient not found"),
+  "mailbox-full": uiText("Recipient mailbox full"),
+  policy: uiText("Rejected by policy"),
+  spam: uiText("Classified as spam"),
+  greylisted: uiText("Greylisted (retry requested)"),
+  "rate-limited": uiText("Destination rate limit"),
+  connection: uiText("Could not connect to destination"),
+  dns: uiText("Destination MX / DNS not found"),
+  tls: uiText("TLS error"),
+  "message-too-large": uiText("Message too large"),
+  expired: uiText("Queue timeout"),
+  other: uiText("Other"),
 };
 
 export const reasonLabel = (category) => REASON_LABEL[category] || category;
 
 export function queueAge(seconds) {
   if (seconds == null) return "—";
-  if (seconds < 60) return `${seconds} วินาที`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} นาที`;
-  if (seconds < 172800) return `${Math.round(seconds / 3600)} ชั่วโมง`;
-  return `${Math.round(seconds / 86400)} วัน`;
+  if (seconds < 60) return uiText("{0} seconds", seconds);
+  if (seconds < 3600) return uiText("{0} minutes", Math.round(seconds / 60));
+  if (seconds < 172800) return uiText("{0} hours", Math.round(seconds / 3600));
+  return uiText("{0} days", Math.round(seconds / 86400));
 }
 
 /** Counts only: no address ever reaches this card. */
 function queueCard(ws, token) {
   const { ctx } = ws;
-  const body = h("div", { class: "panel-body" }, h("p", { class: "muted" }, "กำลังอ่านคิว…"));
+  const body = h("div", { class: "panel-body" }, h("p", { class: "muted" }, uiText("Reading queue…")));
   const load = async () => {
     let queue;
     try {
       queue = await ctx.api.get("/api/mail/queue", { force: true });
     } catch (error) {
       if (ws.alive(token))
-        body.replaceChildren(h("p", { class: "muted" }, error.message || "อ่านคิวไม่สำเร็จ"));
+        body.replaceChildren(h("p", { class: "muted" }, error.message || uiText("Could not read queue")));
       return;
     }
     if (!ws.alive(token)) return;
@@ -464,13 +469,13 @@ function queueCard(ws, token) {
       h(
         "dl",
         { class: "key-values" },
-        h("dt", {}, "รออยู่ในคิว"),
+        h("dt", {}, uiText("Queued messages")),
         h("dd", {}, String(queue.total), queue.simulated && h("small", {}, " · simulated")),
-        h("dt", {}, "Deferred"),
+        h("dt", {}, uiText("Deferred")),
         h("dd", {}, String(queue.byQueue?.deferred ?? 0)),
-        h("dt", {}, "รายการที่เก่าที่สุด"),
+        h("dt", {}, uiText("Oldest message")),
         h("dd", {}, queueAge(queue.oldestAgeSeconds)),
-        h("dt", {}, "สาเหตุที่ค้าง"),
+        h("dt", {}, uiText("Reason for delay")),
         h(
           "dd",
           {},
@@ -479,12 +484,12 @@ function queueCard(ws, token) {
             : "—",
         ),
       ),
-      queue.truncated && h("small", {}, "คิวใหญ่มาก ตัวเลขนับเพียงบางส่วน"),
-      h("div", { class: "actions" }, button("Refresh", load, "small")),
+      queue.truncated && h("small", {}, uiText("Large queue. Counts are partial.")),
+      h("div", { class: "actions" }, button(uiText("Refresh"), load, "small")),
     );
   };
   void load();
-  return panel("Mail queue", "ข้อความที่ Postfix ยังส่งไม่สำเร็จ แสดงเป็นจำนวนเท่านั้น", body);
+  return panel(uiText("Mail queue"), uiText("Counts of messages Postfix has yet to deliver."), body);
 }
 
 /**
@@ -500,16 +505,16 @@ function smtpCredentialsPanel(ws) {
   const revoke = async (credential) => {
     if (
       !(await ctx.confirm(
-        "ยกเลิก SMTP credential?",
-        `${projectName(credential.projectSlug)} จะส่งอีเมลในนาม ${credential.from} ไม่ได้อีก ค่า SMTP_* ใน environment ของโปรเจคจะถูกลบ (มีผลใน deploy ครั้งถัดไป)`,
-        "ยกเลิก credential",
+        uiText("Revoke SMTP credential?"),
+        uiText("{0} will lose permission to send as {1}. SMTP_* settings will be removed from the project environment on its next deployment.", projectName(credential.projectSlug), credential.from),
+        uiText("Revoke credential"),
       ))
     )
       return;
     await ctx.api.delete(`/api/mail/smtp-credentials/${credential.id}`);
     await ws.refresh();
     serverView(ws);
-    ctx.toast("ยกเลิก SMTP credential แล้ว");
+    ctx.toast(uiText("SMTP credential revoked"));
   };
   const rows = credentials.length
     ? credentials.map((credential) =>
@@ -523,23 +528,23 @@ function smtpCredentialsPanel(ws) {
             h(
               "small",
               {},
-              "ส่งในนาม ",
+              uiText("Sends as "),
               h("code", {}, credential.from),
               " · login ",
               h("code", {}, credential.login),
-              " · สร้างเมื่อ ",
+              uiText(" · created "),
               when(credential.createdAt),
             ),
           ),
-          h("div", { class: "actions" }, button("Revoke", () => revoke(credential), "danger small")),
+          h("div", { class: "actions" }, button(uiText("Revoke"), () => revoke(credential), "danger small")),
         ),
       )
-    : [h("p", { class: "muted" }, "ยังไม่มีโปรเจคที่ส่งอีเมลผ่าน host นี้")];
+    : [h("p", { class: "muted" }, uiText("No projects send mail through this host yet."))];
   const available = projects.filter((project) => !credentials.some((item) => item.projectSlug === project.slug));
   let create;
   if (mail.smtpBlocked) create = h("p", { class: "notice warning" }, mail.smtpBlocked);
   else if (!available.length || !mail.domains.length)
-    create = h("p", { class: "muted" }, mail.domains.length ? "ทุกโปรเจคมี credential แล้ว" : "เพิ่มโดเมนก่อน");
+    create = h("p", { class: "muted" }, mail.domains.length ? uiText("All projects already have credentials.") : uiText("Add a domain first"));
   else
     create = form(
       async (values) => {
@@ -549,7 +554,7 @@ function smtpCredentialsPanel(ws) {
           domain: values.domain,
         });
         secretReveal(
-          `SMTP สำหรับ ${projectName(result.credential.projectSlug)} — คัดลอกตอนนี้`,
+          uiText("SMTP for {0} — copy now", projectName(result.credential.projectSlug)),
           [
             `SMTP_HOST=${result.settings.host}`,
             `SMTP_PORT=${result.settings.port}`,
@@ -560,23 +565,23 @@ function smtpCredentialsPanel(ws) {
         );
         await ws.refresh();
         serverView(ws);
-        ctx.toast("บันทึกค่า SMTP_* ใน environment ของโปรเจคแล้ว มีผลใน deploy ครั้งถัดไป");
+        ctx.toast(uiText("SMTP_* settings saved to the project environment. They take effect on the next deployment."));
       },
-      field("Project", "projectSlug", {
+      field(uiText("Project"), "projectSlug", {
         choices: available.map((project) => [project.slug, project.name || project.slug]),
         required: true,
       }),
       h(
         "div",
         { class: "address-field" },
-        field("From address", "localPart", {
+        field(uiText("From address"), "localPart", {
           required: true,
           placeholder: "noreply",
           autocomplete: "off",
           spellcheck: false,
         }),
         h("span", { "aria-hidden": "true" }, "@"),
-        field("Domain", "domain", {
+        field(uiText("Domain"), "domain", {
           choices: mail.domains.map((entry) => entry.domain),
           required: true,
         }),
@@ -584,13 +589,13 @@ function smtpCredentialsPanel(ws) {
       h(
         "small",
         {},
-        "credential นี้ส่งได้เฉพาะในนามที่อยู่นี้ผ่านพอร์ต 587 ไม่มีกล่องรับอีเมล และอยู่ใต้ขีดจำกัดอัตราเดียวกับ mailbox",
+        uiText("This credential can only send as this address on port 587. It has no inbox and shares the mailbox rate limits."),
       ),
-      h("div", { class: "actions" }, submit("Create credential")),
+      h("div", { class: "actions" }, submit(uiText("Create credential"))),
     );
   return panel(
-    "Project SMTP",
-    "ให้โปรเจคส่งอีเมลผ่าน host นี้ ค่าเชื่อมต่อถูกเก็บแบบเข้ารหัสใน environment ของโปรเจค",
+    uiText("Project SMTP"),
+    uiText("Allow a project to send mail through this host. Connection settings are encrypted in the project environment."),
     h("div", { class: "panel-body stack" }, h("div", { class: "mailbox-list" }, ...rows), create),
   );
 }
@@ -605,27 +610,27 @@ export function serverView(ws) {
       (item) => Number(item.port) === port && item.status === "allowed",
     );
   const clientSettings = [
-    allowed(993) && ["IMAP (อ่านเมล)", `${mail.hostname} · พอร์ต 993 · SSL/TLS`],
-    allowed(587) && ["SMTP (ส่งเมล)", `${mail.hostname} · พอร์ต 587 · STARTTLS`],
+    allowed(993) && [uiText("IMAP (receive)"), uiText("{0} · port 993 · SSL/TLS", mail.hostname)],
+    allowed(587) && [uiText("SMTP (send)"), uiText("{0} · port 587 · STARTTLS", mail.hostname)],
   ].filter(Boolean);
   const apply = async () => {
     if (
       !(await ctx.confirm(
-        "ตั้งค่า mail service อีกครั้ง?",
-        "ใช้เมื่อเปลี่ยน hostname, วิธีส่ง หรือ policy ของพอร์ต ระบบจะเขียน configuration ใหม่และ restart Postfix / Dovecot / OpenDKIM การเพิ่มหรือลบโดเมนไม่ต้องทำขั้นนี้",
-        "Apply",
+        uiText("Reapply mail configuration?"),
+        uiText("Use this after changing the hostname, delivery method or port policy. This rewrites configuration and restarts Postfix, Dovecot and OpenDKIM. Domain changes apply automatically."),
+        uiText("Apply"),
       ))
     )
       return;
     ws.data = await ctx.api.post("/api/mail/configure", { confirm: true });
     serverView(ws);
-    ctx.toast("ตั้งค่า Mail service แล้ว");
+    ctx.toast(uiText("Mail service configured"));
   };
   const recheck = async () => {
     await ctx.api.post("/api/mail/readiness-check");
     await ws.refresh();
     serverView(ws);
-    ctx.toast("ตรวจ connectivity แล้ว");
+    ctx.toast(uiText("Connectivity checked"));
   };
   const state = (record) =>
     badge(record?.status || "pending", CHECK_TONE[record?.status] || "warn");
@@ -636,21 +641,21 @@ export function serverView(ws) {
       "div",
       { class: "stack" },
       panel(
-        "Mail server",
-        "ตัวตนของ SMTP server และวิธีส่งอีเมลออก",
+        uiText("Mail server"),
+        uiText("SMTP server identity and outgoing delivery method"),
         h(
           "dl",
           { class: "panel-body key-values" },
-          h("dt", {}, "Mail hostname"),
+          h("dt", {}, uiText("Mail hostname")),
           h("dd", {}, h("code", {}, mail.hostname), " ", state(mail.hostnameCheck)),
-          h("dt", {}, "Delivery"),
+          h("dt", {}, uiText("Delivery")),
           h("dd", {}, deliveryLabel(mail.outboundMode)),
           mail.outboundMode === "direct" && h("dt", {}, "PTR / rDNS"),
           mail.outboundMode === "direct" &&
             h("dd", {}, state(mail.ptr), mail.ptr?.detail && h("small", {}, " ", mail.ptr.detail)),
           mail.relay && h("dt", {}, "Relay"),
           mail.relay && h("dd", {}, h("code", {}, `${mail.relay.host}:${mail.relay.port}`)),
-          h("dt", {}, "Configured"),
+          h("dt", {}, uiText("Configured")),
           h(
             "dd",
             {},
@@ -663,18 +668,18 @@ export function serverView(ws) {
           h(
             "p",
             { class: "panel-body notice warning" },
-            "configuration บน host มาจากเวอร์ชันก่อน กด Apply configuration again เพื่อเปิดใช้การจำกัดอัตราการส่ง การตรวจที่อยู่ผู้ส่ง และ Project SMTP",
+            uiText("This host uses an older configuration. Apply it again to enable submission limits, sender checks and Project SMTP."),
           ),
         h(
           "div",
           { class: "panel-body actions" },
-          link("Open setup steps", "/mail/setup", "btn"),
-          button("Apply configuration again", apply),
+          link(uiText("Open setup steps"), "/mail/setup", "btn"),
+          button(uiText("Apply configuration again"), apply),
         ),
       ),
       panel(
-        "Mail client settings",
-        "ใช้ที่อยู่อีเมลเต็มเป็น username และรหัสผ่านของ mailbox นั้น",
+        uiText("Mail client settings"),
+        uiText("Sign in with the full email address and mailbox password."),
         clientSettings.length
           ? h(
               "dl",
@@ -683,25 +688,25 @@ export function serverView(ws) {
                 h("dt", {}, name),
                 h("dd", {}, h("code", {}, value)),
               ]),
-              allowed(587) && limits && h("dt", {}, "ขีดจำกัดการส่ง"),
+              allowed(587) && limits && h("dt", {}, uiText("Submission limits")),
               allowed(587) &&
                 limits &&
                 h(
                   "dd",
                   {},
-                  `ต่อ IP ต่อนาที: ${limits.messageRate} ข้อความ, ${limits.recipientRate} ผู้รับ, ${limits.connectionRate} การเชื่อมต่อ · สูงสุด ${limits.recipientsPerMessage} ผู้รับต่อข้อความ`,
+                  uiText("Per IP per minute: {0} messages, {1} recipients and {2} connections. Up to {3} recipients per message.", limits.messageRate, limits.recipientRate, limits.connectionRate, limits.recipientsPerMessage),
                 ),
             )
           : h(
               "p",
               { class: "panel-body muted" },
-              "ยังไม่มีพอร์ตขาเข้าที่ firewall ของ host อนุญาต จึงเปิดอ่านได้จากหน้านี้เท่านั้น อนุญาตพอร์ต 993 / 587 ใน UFW แล้วตั้งค่า service อีกครั้งเพื่อใช้โปรแกรมอีเมล",
+              uiText("The host firewall allows no inbound mail ports. Use this interface, or allow ports 993 and 587 in UFW and reapply configuration for mail clients."),
             ),
       ),
       panel(
-        "Connectivity",
-        "ผลตรวจพอร์ตล่าสุดที่ใช้ตัดสินว่าจะเปิด service ใดบ้าง",
-        h("div", { class: "panel-body stack" }, portReadout(mail.readiness), button("Check again", recheck)),
+        uiText("Connectivity"),
+        uiText("Latest port checks used to select active services"),
+        h("div", { class: "panel-body stack" }, portReadout(mail.readiness), button(uiText("Check again"), recheck)),
       ),
       mail.configure && queueCard(ws, token),
       mail.configure && smtpCredentialsPanel(ws),

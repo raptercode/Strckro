@@ -1,3 +1,4 @@
+import { uiText } from "../core/i18n.js";
 import { domainsPane } from "./domains.js";
 import { createPoller } from "../core/polling.js";
 import {
@@ -44,7 +45,7 @@ export async function mount(ctx) {
   const { projects } = await ctx.api.get("/api/projects");
   if (!ctx.active()) return;
   const initial = projects.find(item => item.slug === ctx.route.slug);
-  if (!initial) throw new Error("Application not found.");
+  if (!initial) throw new Error(uiText("Application not found."));
   const initialTab = ctx.route.url.searchParams.get("tab") || "deploy";
   let project = initial, tabVersion = 0;
   const meta = h("div", { class: "workspace-meta" });
@@ -66,9 +67,9 @@ export async function mount(ctx) {
         h(
           "div",
           { class: "track-legend" },
-          h("span", {}, "Source"),
-          h("span", {}, "Build"),
-          h("span", {}, "Serving"),
+          h("span", {}, uiText("Source")),
+          h("span", {}, uiText("Build")),
+          h("span", {}, uiText("Serving")),
         ),
       ),
       h(
@@ -96,32 +97,32 @@ export async function mount(ctx) {
   const tabs = h("nav", {
     class: "tabs",
     role: "tablist",
-    "aria-label": "Application sections",
+    "aria-label": uiText("Application sections"),
   });
   let dirty = false,
     secretCleanup = () => {};
   const validTabs = [
-    ["deploy", "Deploy", ctx.can("project.view", project)],
+    ["deploy", uiText("Deploy"), ctx.can("project.view", project)],
     [
       "environment",
-      "Environment",
+      uiText("Environment"),
       ctx.can("env.read", project) || ctx.can("env.write", project),
     ],
     [
       "domains",
-      "Domains",
+      uiText("Domains"),
       ctx.can("domains.manage", project) && !isWorker(project),
     ],
     // Docker Compose keeps its data in named volumes, so there is nothing to show for it.
     [
       "storage",
-      "Storage",
+      uiText("Storage"),
       ctx.can("project.view", project) && project.runtime !== "docker-compose",
     ],
     ["nginx", "Nginx", ctx.master() && !isWorker(project)],
-    ["releases", "Releases", ctx.can("logs.read", project)],
-    ["automation", "Automation", ctx.can("project.configure", project)],
-    ["notifications", "Notifications", ctx.master()],
+    ["releases", uiText("Releases"), ctx.can("logs.read", project)],
+    ["automation", uiText("Automation"), ctx.can("project.configure", project)],
+    ["notifications", uiText("Notifications"), ctx.master()],
   ].filter((x) => x[2]);
   const reloadProject = async () => {
     const list = await ctx.api.get("/api/projects", { force: true });
@@ -173,9 +174,9 @@ export async function mount(ctx) {
       !force &&
       dirty &&
       !(await ctx.confirm(
-        "ทิ้งการแก้ไขที่ยังไม่บันทึก?",
-        "ค่าที่ยังไม่บันทึกจะหายไป",
-        "ทิ้งการแก้ไข",
+        uiText("Discard unsaved changes?"),
+        uiText("Unsaved values will be lost."),
+        uiText("Discard changes"),
       ))
     )
       return;
@@ -219,7 +220,7 @@ export async function mount(ctx) {
           isOpen: active,
         });
       if (id === "nginx") {
-        const editor = field("Advanced Nginx settings", "directives", {
+        const editor = field(uiText("Advanced Nginx settings"), "directives", {
           type: "textarea", value: project.nginxDirectives || "", rows: 12,
           placeholder: "client_max_body_size 32M;\nproxy_read_timeout 120s;",
         });
@@ -234,9 +235,9 @@ export async function mount(ctx) {
           ctx.dirty(false);
           ctx.toast(result.detail);
         }, editor, h("details", { class: "disclosure" },
-          h("summary", {}, "Supported directives"),
+          h("summary", {}, uiText("Supported directives")),
           h("p", {}, "Sizes: client_max_body_size. Timeouts in seconds: client_body_timeout, client_header_timeout, send_timeout, keepalive_timeout, proxy_connect_timeout, proxy_read_timeout, proxy_send_timeout. On/off: proxy_buffering, proxy_request_buffering, gzip, server_tokens. Integers: gzip_comp_level, gzip_min_length.")),
-          submit("Save Nginx settings")));
+          submit(uiText("Save Nginx settings"))));
       }
       if (id === "storage") await storagePane(ctx, project, body);
       if (id === "releases")
@@ -259,7 +260,7 @@ export async function mount(ctx) {
       if (ctx.active() && version === tabVersion)
         panes.replaceChildren(
           h("p", { class: "error", role: "alert" }, e.message),
-          button("ลองอีกครั้ง", () => select(id, true)),
+          button(uiText("Try again"), () => select(id, true)),
         );
     }
   };
@@ -295,35 +296,35 @@ export async function mount(ctx) {
   actions.append(
     ctx.can("project.configure", project) &&
       link(
-        "แก้ไขแอป",
+        uiText("Edit application"),
         `/projects/${encodeURIComponent(project.slug)}/edit`,
         "btn secondary",
       ),
     ctx.can("logs.read", project) &&
       link(
-        "Runtime logs",
+        uiText("Runtime logs"),
         `/projects/${encodeURIComponent(project.slug)}/logs`,
         "btn secondary",
       ),
     ctx.master() &&
       button(
-        "ลบแอป",
+        uiText("Delete application"),
         async () => {
           if (
             !(await ctx.confirm(
-              `ลบ ${project.name}?`,
-              "หยุด service ลบ releases และ ENV ถอดโดเมนและ webhook การดำเนินการนี้ย้อนกลับไม่ได้" +
+              uiText("Delete {0}?", project.name),
+              uiText("This stops the service, deletes releases and environment variables, and removes domains and webhooks. This cannot be undone.") +
                 (project.storagePath
-                  ? ` ไฟล์ใน persistent storage (${project.storagePath}) จะถูกลบด้วย`
+                  ? uiText(" Files in persistent storage ({0}) will also be deleted.", project.storagePath)
                   : ""),
-              "ลบถาวร",
+              uiText("Delete permanently"),
               project.name,
             ))
           )
             return;
           await ctx.api.delete(pathFor(project));
           ctx.dirty(false);
-          ctx.toast("ลบแอปแล้ว");
+          ctx.toast(uiText("Application deleted"));
           await ctx.go("/projects", { replace: true, force: true });
         },
         "danger",
@@ -348,7 +349,7 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
   const busy = () => projectStatus(p).id === "building";
   const guard = () => {
     if (busy())
-      throw new Error("มีงานของแอปนี้กำลังทำอยู่ รอให้เสร็จก่อน");
+      throw new Error(uiText("An operation is running for this app. Wait for it to finish."));
   };
   // After anything that changes the application: read it again, tell the lists,
   // and keep watching only when a deployment may have started.
@@ -370,13 +371,13 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
         ? [
             h("i", { class: "led" }),
             h("strong", {}, summary.label),
-            summary.active && h("small", {}, "อัปเดตอัตโนมัติ"),
+            summary.active && h("small", {}, uiText("Auto update")),
             ctx.can("logs.read", p) &&
               summary.jobId &&
               button(
                 summary.recovered || summary.rollingBack
-                  ? "ดูงาน deploy ที่ล้มเหลว"
-                  : "ดูรายละเอียด",
+                  ? uiText("View failed deployment")
+                  : uiText("View details"),
                 () => openJobLog(ctx, summary.jobId, p.name),
                 "ghost small",
               ),
@@ -385,18 +386,18 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
     );
     offNote.hidden = !isOff(p);
     offNote.textContent = isOff(p)
-      ? "This application is turned off. Its domains answer 502 and deploys are paused until you turn it on."
+      ? uiText("This application is turned off. Its domains answer 502 and deploys are paused until you turn it on.")
       : "";
-    if (power) power.textContent = isOff(p) ? "Turn on" : "Turn off";
+    if (power) power.textContent = isOff(p) ? uiText("Turn on") : uiText("Turn off");
     // The button helper re-enables a button when its handler ends; this runs after.
     setTimeout(() => {
       for (const control of actions) {
         const blocked = control.dataset.needsOn === "true" && isOff(p);
         control.disabled = busy() || blocked;
         control.title = busy()
-          ? "มีงานกำลังทำอยู่"
+          ? uiText("Operation in progress")
           : blocked
-            ? "Turn the application on first"
+            ? uiText("Turn the application on first")
             : "";
       }
     }, 0);
@@ -424,24 +425,24 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
     ),
   );
   const note = ctx.can("env.read", p)
-    ? `${p.environment?.keys?.length || 0} environment keys ที่บันทึกไว้`
-    : "ใช้ environment ที่บันทึกไว้บน server";
+    ? uiText("{0} saved environment keys", p.environment?.keys?.length || 0)
+    : uiText("Use the environment saved on the server");
   root.append(
     h(
       "div",
       { class: "notice" },
       note,
-      " · ENV ใหม่มีผลเมื่อ deploy ใหม่เท่านั้น",
+      uiText(" · Environment changes take effect on the next deployment"),
     ),
     h(
       "div",
       { class: "actions" },
       (ctx.can("env.read", p) || ctx.can("env.write", p)) &&
-        button("จัดการ Environment", environment),
+        button(uiText("Manage environment"), environment),
     ),
   );
   if (ctx.can("deploy.start", p)) {
-    const sync = button("Sync latest", async () => {
+    const sync = button(uiText("Sync latest"), async () => {
       guard();
       const result = await ctx.api.post("/api/projects/sync", {
         ...syncPayload(p),
@@ -450,35 +451,35 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
       ctx.toast(
         result.sync?.detail ||
           result.project?.sync?.detail ||
-          "Sync source แล้ว",
+          uiText("Source synced"),
       );
       await settle(false);
     });
     const create = button(
-      "Create release",
+      uiText("Create release"),
       async () => {
         guard();
         if (p.sync?.status !== "synced")
-          throw new Error("Sync source ให้สำเร็จก่อน deploy");
+          throw new Error(uiText("Sync the source before deploying"));
         if (
           !isWorker(p) &&
           !p.environment?.keys?.length &&
           ctx.can("env.read", p)
         )
           throw new Error(
-            "Web ต้องมี ENV อย่างน้อยหนึ่งค่า เปิด Environment แล้วบันทึกก่อน",
+            uiText("Web services require at least one environment variable. Save it under Environment first."),
           );
         if (
           !(await ctx.confirm(
-            "สร้าง release ใหม่?",
-            `${p.name} · ${short(p.sync?.revision)} ระบบจะ build แยก ตรวจ health ก่อนเปลี่ยน release ที่กำลังทำงาน`,
-            "Create release",
+            uiText("Create a release?"),
+            uiText("{0} · {1}. Build separately and check health before switching the active release.", p.name, short(p.sync?.revision)),
+            uiText("Create release"),
           ))
         )
           return;
         const result = await ctx.api.post(pathFor(p) + "/deploy");
         ctx.toast(
-          result.activation === "queued" ? "จัดคิว deploy แล้ว" : "สร้าง release แล้ว",
+          result.activation === "queued" ? uiText("Deployment queued") : uiText("Release created"),
         );
         await settle(true);
       },
@@ -488,13 +489,13 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
     const restart =
       p.runtime !== "docker-compose" &&
       p.deployment?.activeReleaseId &&
-      button("Restart app", async () => {
+      button(uiText("Restart app"), async () => {
         guard();
         if (
           !(await ctx.confirm(
-            `Restart ${p.name}?`,
+            uiText("Restart {0}?", p.name),
             restartConfirmation(p),
-            "Restart app",
+            uiText("Restart app"),
           ))
         )
           return;
@@ -503,7 +504,7 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
             confirm: true,
             releaseId: p.deployment.activeReleaseId,
           });
-          ctx.toast("Restart สำเร็จ · ใช้ release และ ENV เดิม");
+          ctx.toast(uiText("Restarted with the current release and environment"));
         } finally {
           // The application is read again even when the request failed.
           await settle();
@@ -512,15 +513,15 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
     // Off keeps releases, ENV, storage and domains; only the running service stops.
     power =
       p.deployment?.activeReleaseId &&
-      button(isOff(p) ? "Turn on" : "Turn off", async () => {
+      button(isOff(p) ? uiText("Turn on") : uiText("Turn off"), async () => {
         guard();
         const turningOff = !isOff(p);
         if (
           turningOff &&
           !(await ctx.confirm(
-            `Turn off ${p.name}?`,
+            uiText("Turn off {0}?", p.name),
             stopConfirmation(p),
-            "Turn off",
+            uiText("Turn off"),
           ))
         )
           return;
@@ -531,8 +532,8 @@ async function deployPane(ctx, p, root, environment, reloadProject, hooks) {
           });
           ctx.toast(
             turningOff
-              ? "Application turned off · domains answer 502"
-              : "Application turned on",
+              ? uiText("Application turned off · domains answer 502")
+              : uiText("Application turned on"),
           );
         } finally {
           await settle();
@@ -565,9 +566,9 @@ async function environmentPane(ctx, p, root, setDirty) {
       h(
         "div",
         { class: "notice" },
-        "บัญชีนี้อ่านค่า ENV ไม่ได้ การบันทึกด้านล่างจะอัปเดตเฉพาะ key ที่ระบุ ค่าอื่นยังคงอยู่",
+        uiText("This account cannot read environment values. Saving updates only the specified keys."),
       ),
-      h("small", {}, "Keys: ", keys.join(", ") || "ยังไม่มี ENV"),
+      h("small", {}, uiText("Keys: "), keys.join(", ") || uiText("No environment variables")),
     );
     const f = form(
       async (values) => {
@@ -580,15 +581,15 @@ async function environmentPane(ctx, p, root, setDirty) {
           await ctx.api.get(base + "/environment/metadata", { ttl: 0 })
         ).environment.revision;
         setDirty(false);
-        ctx.toast("บันทึก ENV แล้ว");
+        ctx.toast(uiText("Environment saved"));
         f.reset();
       },
-      field("ชื่อ key", "key", { required: true, pattern: "[A-Z_][A-Z0-9_]*" }),
-      field("ค่า (เว้นว่างเพื่อบันทึกค่าว่าง)", "value", {
+      field(uiText("Key name"), "key", { required: true, pattern: "[A-Z_][A-Z0-9_]*" }),
+      field(uiText("Value (leave blank to save an empty value)"), "value", {
         type: "password",
         autocomplete: "new-password",
       }),
-      mayWrite && submit("บันทึก key"),
+      mayWrite && submit(uiText("Save key")),
     );
     if (mayWrite) root.append(f);
     return () => {
@@ -611,14 +612,14 @@ async function environmentPane(ctx, p, root, setDirty) {
   const rows = h("div", { class: "env-rows" });
   const filter = h("input", {
     type: "search",
-    placeholder: "กรองชื่อ key…",
-    "aria-label": "กรอง ENV key",
+    placeholder: uiText("Filter key names…"),
+    "aria-label": uiText("Filter environment keys"),
   });
   const section = h("div");
   const status = h(
     "small",
     { role: "status" },
-    "ค่าที่บันทึกจะใช้กับ release ถัดไป",
+    uiText("Saved values apply to the next release."),
   );
   const list = [];
   const head = h(
@@ -632,8 +633,8 @@ async function environmentPane(ctx, p, root, setDirty) {
     "p",
     { class: "muted env-empty" },
     mayWrite
-      ? "ยังไม่มี key กด “เพิ่ม key” เพื่อเริ่ม"
-      : "ยังไม่มี ENV ที่บันทึกไว้",
+      ? uiText("No keys yet. Select Add key to begin.")
+      : uiText("No saved environment variables"),
   );
   // The column header, the empty hint and the filter follow how many rows exist.
   const sync = () => {
@@ -655,21 +656,21 @@ async function environmentPane(ctx, p, root, setDirty) {
   };
   const changed = () => {
     setDirty(true);
-    status.textContent = "มีการแก้ไขที่ยังไม่บันทึก";
+    status.textContent = uiText("You have unsaved changes");
   };
   editor.control.oninput = changed;
   const addRow = (variable = { key: "", value: "" }) => {
     const key = h("input", {
-      "aria-label": "ENV key",
+      "aria-label": uiText("ENV key"),
       value: variable.key,
       placeholder: "KEY",
       readOnly: !mayWrite,
       spellcheck: false,
     });
     const value = h("input", {
-      "aria-label": "ENV value",
+      "aria-label": uiText("ENV value"),
       value: variable.value,
-      placeholder: "Value",
+      placeholder: uiText("Value"),
       readOnly: !mayWrite,
       autocomplete: "off",
       spellcheck: false,
@@ -686,7 +687,7 @@ async function environmentPane(ctx, p, root, setDirty) {
         changed();
       },
       "icon",
-      { "aria-label": "ลบ ENV key" },
+      { "aria-label": uiText("Remove environment key") },
     );
     if (mayWrite) row.append(remove);
     list.push(entry);
@@ -713,7 +714,7 @@ async function environmentPane(ctx, p, root, setDirty) {
         hint,
         mayWrite &&
           button(
-            [icon("plus"), "เพิ่ม key"],
+            [icon("plus"), uiText("Add key")],
             () => {
               addRow();
               changed();
@@ -743,20 +744,20 @@ async function environmentPane(ctx, p, root, setDirty) {
       },
       label,
     );
-  const fileBtn = modeButton("ทั้งไฟล์ .env", "file", true);
-  const rowBtn = modeButton("ทีละ key", "rows", false);
+  const fileBtn = modeButton(uiText("Entire .env file"), "file", true);
+  const rowBtn = modeButton(uiText("Individual keys"), "rows", false);
   const upload = h("input", {
     type: "file",
     hidden: true,
     accept: ".env,text/plain",
-    "aria-label": "นำเข้า ENV",
+    "aria-label": uiText("Import environment"),
   });
   upload.onchange = async () => {
     try {
       const file = upload.files?.[0];
       if (!file) return;
       if (file.size > ENVIRONMENT_MAX_BYTES)
-        throw new Error("ไฟล์ ENV ต้องไม่เกิน 128 KB");
+        throw new Error(uiText("Environment files must be 128 KB or smaller"));
       documentText = mergeEnvironmentDocument(collect(), await file.text());
       mode = "file";
       editor.control.value = documentText;
@@ -771,7 +772,7 @@ async function environmentPane(ctx, p, root, setDirty) {
     }
   };
   const save = button(
-    "บันทึก ENV",
+    uiText("Save environment"),
     async () => {
       const content = collect();
       const latest = await ctx.api.get(base + "/environment/metadata", {
@@ -779,7 +780,7 @@ async function environmentPane(ctx, p, root, setDirty) {
       });
       if (latest.environment.revision !== revision)
         throw new Error(
-          "ENV ถูกแก้จากที่อื่น กรุณาปิดแล้วเปิด Environment ใหม่เพื่อไม่เขียนทับข้อมูล",
+          uiText("The environment was changed elsewhere. Close and reopen Environment to load the latest values."),
         );
       const result = await ctx.api.post(base + "/environment", {
         mode: "replace",
@@ -791,8 +792,8 @@ async function environmentPane(ctx, p, root, setDirty) {
       revision = (await ctx.api.get(base + "/environment/metadata", { ttl: 0 }))
         .environment.revision;
       setDirty(false);
-      status.textContent = "บันทึกแล้ว · ใช้เมื่อ deploy ครั้งถัดไป";
-      ctx.toast("บันทึก ENV แล้ว");
+      status.textContent = uiText("Saved · applies on the next deployment");
+      ctx.toast(uiText("Environment saved"));
     },
     "primary",
   );
@@ -800,14 +801,14 @@ async function environmentPane(ctx, p, root, setDirty) {
     h(
       "p",
       { class: "muted" },
-      "จัดการค่าแบบไฟล์หรือทีละ key ค่าว่าง KEY= และการลบ key รองรับตามที่ระบุ",
+      uiText("Edit the file or individual keys. Use KEY= for an empty value or explicitly remove a key."),
     ),
     h(
       "div",
       { class: "actions spread" },
       h(
         "div",
-        { class: "segmented", role: "group", "aria-label": "รูปแบบการแก้ไข ENV" },
+        { class: "segmented", role: "group", "aria-label": uiText("Environment editor mode") },
         fileBtn,
         rowBtn,
       ),
@@ -815,7 +816,7 @@ async function environmentPane(ctx, p, root, setDirty) {
         h(
           "div",
           { class: "actions" },
-          button("นำเข้า .env", () => upload.click(), "small"),
+          button(uiText("Import .env"), () => upload.click(), "small"),
           save,
         ),
     ),
@@ -839,7 +840,7 @@ async function storagePane(ctx, p, root) {
   const edit =
     ctx.can("project.configure", p) &&
     link(
-      p.storagePath ? "แก้ไข Mount path" : "ตั้งค่า Mount path",
+      p.storagePath ? uiText("Edit mount path") : uiText("Set mount path"),
       `/projects/${encodeURIComponent(p.slug)}/edit/repository`,
       "btn secondary",
     );
@@ -848,20 +849,20 @@ async function storagePane(ctx, p, root) {
     if (!summary.configured) {
       view.replaceChildren(
         empty(
-          "ยังไม่ได้ตั้ง Persistent storage",
-          "ไฟล์ที่แอปเขียนไว้ใน release เช่น ./uploads จะหายเมื่อ deploy หรือ rollback ตั้ง Mount path เพื่อเก็บไว้นอก release",
+          uiText("Persistent storage is not configured"),
+          uiText("Files written inside a release, such as ./uploads, are lost on deployment or rollback. Set a mount path to keep them outside releases."),
           edit || undefined,
         ),
       );
       return;
     }
-    const measure = button("วัดใหม่", async () => {
+    const measure = button(uiText("Measure again"), async () => {
       paint(await ctx.api.get(base, { ttl: 0, force: true }));
     });
     view.replaceChildren(
       panel(
-        "Persistent storage",
-        "โฟลเดอร์ที่เก็บไว้นอก releases",
+        uiText("Persistent storage"),
+        uiText("Directory stored outside releases"),
         h(
           "div",
           { class: "panel-body stack" },
@@ -883,18 +884,18 @@ async function storagePane(ctx, p, root) {
             h(
               "div",
               { class: "notice" },
-              "ข้อมูลตัวอย่างจากโหมดสาธิต ไม่ได้อ่านจากโฮสต์จริง",
+              uiText("Simulated sandbox data"),
             ),
           summary.uncounted &&
             h(
               "div",
               { class: "notice warning" },
-              "วัดขนาดไม่สำเร็จ โฟลเดอร์อาจมีไฟล์จำนวนมาก ลองวัดใหม่อีกครั้ง",
+              uiText("Could not measure directory size. Large directories may need another attempt."),
             ),
           h(
             "small",
             {},
-            "ขนาดนับจากไฟล์จริงในโฟลเดอร์ และไม่ตาม symlink · การลบแอปจะลบไฟล์ใน storage ด้วย",
+            uiText("Size includes actual files and excludes symlink targets. Deleting the app also deletes its storage."),
           ),
           h("div", { class: "actions" }, measure, edit),
         ),
@@ -907,7 +908,7 @@ async function storagePane(ctx, p, root) {
 function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
   const releases = p.deployment?.releases || [];
   if (!releases.length) {
-    root.append(empty("ยังไม่มี release", "เริ่ม deploy เพื่อสร้างประวัติ"));
+    root.append(empty(uiText("No releases yet"), uiText("Deploy to start release history.")));
     return;
   }
   const live = releases.find((r) => r.id === p.deployment.activeReleaseId);
@@ -917,7 +918,7 @@ function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
       const sameCommit =
         r.id !== live?.id && !!r.revision && r.revision === live?.revision;
       return panel(
-        `Release ${short(r.id)}`,
+        uiText("Release {0}", short(r.id)),
         `${short(r.revision)} · ${when(r.createdAt)}`,
         h(
           "div",
@@ -926,7 +927,7 @@ function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
             "div",
             { class: "actions" },
             badge(
-              r.id === live?.id ? "Live" : r.status,
+              r.id === live?.id ? uiText("Live") : r.status,
               r.status === "failed"
                 ? "danger"
                 : r.id === live?.id
@@ -934,9 +935,9 @@ function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
                   : "neutral",
             ),
             sameCommit &&
-              h("small", {}, "commit เดียวกับ release ที่ใช้งานอยู่"),
-            button("ดู log", () => {
-              const d = ctx.dialog("Release log", { wide: true });
+              h("small", {}, uiText("Same commit as the active release")),
+            button(uiText("View logs"), () => {
+              const d = ctx.dialog(uiText("Release log"), { wide: true });
               d.body.append(
                 h(
                   "pre",
@@ -954,16 +955,16 @@ function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
               r.id !== live?.id &&
               r.status === "superseded" &&
               button(
-                "Rollback",
+                uiText("Rollback"),
                 async () => {
                   const latest = current();
                   if (projectStatus(latest).id === "building")
-                    throw new Error("มีงานของแอปนี้กำลังทำอยู่ รอให้เสร็จก่อน");
+                    throw new Error(uiText("An operation is running for this app. Wait for it to finish."));
                   if (
                     !(await ctx.confirm(
-                      "ย้อนกลับ release",
+                      uiText("Roll back release"),
                       rollbackConfirmation(latest, r.id),
-                      "ย้อนกลับ",
+                      uiText("Roll back"),
                     ))
                   )
                     return;
@@ -974,8 +975,8 @@ function releasePane(ctx, p, root, { current, reload, refresh, watch }) {
                   ctx.toast(
                     result.activation === "queued" ||
                       result.activation === "pending"
-                      ? "จัดคิว rollback แล้ว"
-                      : `ย้อนกลับสำเร็จ · release ${short(r.id)}`,
+                      ? uiText("Rollback queued")
+                      : uiText("Rolled back to release {0}", short(r.id)),
                   );
                   await reload().catch(() => {});
                   document.dispatchEvent(
@@ -998,25 +999,25 @@ async function automationPane(ctx, p, root, refresh) {
     h(
       "p",
       { class: "muted" },
-      "ตรวจ source ทุก 5 นาที หรือใช้ GitHub / Actions hook หลัง CI สำเร็จ",
+      uiText("Check source every five minutes or trigger a GitHub or Actions hook after CI succeeds."),
     ),
     h(
       "div",
       { class: "actions" },
       badge(
-        auto.enabled ? "Auto deploy enabled" : "Manual deployments",
+        auto.enabled ? uiText("Auto deploy enabled") : uiText("Manual deployments"),
         auto.enabled ? "success" : "neutral",
       ),
       button(
-        auto.enabled ? "ปิด Auto deploy" : "เปิด Auto deploy",
+        auto.enabled ? uiText("Disable auto deploy") : uiText("Enable auto deploy"),
         async () => {
           if (
             !(await ctx.confirm(
-              "เปลี่ยน Auto deploy?",
+              uiText("Change auto deploy?"),
               auto.enabled
-                ? "หยุดตรวจและ deploy อัตโนมัติ"
-                : "ระบบอาจ deploy commit ใหม่หลัง sync Git",
-              "ยืนยัน",
+                ? uiText("Stop automatic source checks and deployments")
+                : uiText("New commits may deploy after Git sync"),
+              uiText("Confirm"),
             ))
           )
             return;
@@ -1042,16 +1043,16 @@ async function automationPane(ctx, p, root, refresh) {
     root.append(
       panel(
         label,
-        "Token/secret แสดงเฉพาะตอนสร้าง เก็บใน secret manager",
+        uiText("Tokens and secrets are shown only at creation. Keep them in a secret manager."),
         h(
           "div",
           { class: "panel-body actions" },
-          button("สร้าง / หมุน secret", async () => {
+          button(uiText("Create / rotate secret"), async () => {
             if (
               !(await ctx.confirm(
-                "สร้าง secret ใหม่?",
-                `secret เดิมของ ${label} จะใช้ไม่ได้`,
-                "สร้างใหม่",
+                uiText("Create a new secret?"),
+                uiText("The current secret for {0} will stop working.", label),
+                uiText("Regenerate"),
               ))
             )
               return;
@@ -1061,19 +1062,19 @@ async function automationPane(ctx, p, root, refresh) {
             secretReveal(label, JSON.stringify(r, null, 2));
           }),
           button(
-            "ปิด hook",
+            uiText("Disable hook"),
             async () => {
               if (
                 await ctx.confirm(
-                  "ปิด hook?",
-                  `หยุดรับคำขอผ่าน ${label}`,
-                  "ปิด",
+                  uiText("Disable hook?"),
+                  uiText("Stop accepting requests through {0}", label),
+                  uiText("Close"),
                 )
               ) {
                 await ctx.api.post(pathFor(p) + "/" + kind, {
                   action: "disable",
                 });
-                ctx.toast("ปิด hook แล้ว");
+                ctx.toast(uiText("Hook disabled"));
               }
             },
             "danger",
@@ -1092,9 +1093,9 @@ async function hooksPane(ctx, p, root, refresh) {
         { class: "list-row" },
         h("div", {}, h("strong", {}, x.name), h("small", {}, x.provider)),
         button(
-          "ลบ",
+          uiText("Delete"),
           async () => {
-            if (await ctx.confirm("ลบ notification hook?", x.name, "ลบ")) {
+            if (await ctx.confirm(uiText("Delete notification hook?"), x.name, uiText("Delete"))) {
               await ctx.api.delete("/api/notification-hooks/" + x.id);
               await refresh();
             }
@@ -1105,7 +1106,7 @@ async function hooksPane(ctx, p, root, refresh) {
     ),
   );
   if (!data.vaultReady) {
-    root.append(h("p", { class: "notice" }, "Credential vault ยังไม่พร้อม"));
+    root.append(h("p", { class: "notice" }, uiText("Credential vault unavailable")));
     return;
   }
   root.append(
@@ -1116,11 +1117,11 @@ async function hooksPane(ctx, p, root, refresh) {
           projectSlug: p.slug,
           events: ["deployment.succeeded", "deployment.failed"],
         });
-        ctx.toast("บันทึก notification hook แล้ว");
+        ctx.toast(uiText("Notification hook saved"));
         await refresh();
       },
-      field("ชื่อ hook", "name", { required: true }),
-      field("Provider", "provider", {
+      field(uiText("Hook name"), "name", { required: true }),
+      field(uiText("Provider"), "provider", {
         choices: ["discord", "google-chat", "slack", "generic"],
       }),
       field("Webhook URL", "endpoint", {
@@ -1128,7 +1129,7 @@ async function hooksPane(ctx, p, root, refresh) {
         required: true,
         autocomplete: "off",
       }),
-      submit("เพิ่ม notification hook"),
+      submit(uiText("Add notification hook")),
     ),
   );
 }
@@ -1138,12 +1139,12 @@ export function trackJob(ctx, initial, title, onComplete = () => {}) {
   const output = h("pre", {
     class: "code logs-output",
     tabIndex: 0,
-    "aria-label": "Deployment log",
+    "aria-label": uiText("Deployment log"),
   });
   d.body.append(status, output);
   d.actions.append(
-    link("Deployment history", "/deployments", "btn secondary"),
-    button("ปิด", () => d.close(true)),
+    link(uiText("Deployment history"), "/deployments", "btn secondary"),
+    button(uiText("Close"), () => d.close(true)),
   );
   const paint = (job) => {
     status.replaceChildren(
@@ -1178,8 +1179,8 @@ export function trackJob(ctx, initial, title, onComplete = () => {}) {
         );
         ctx.toast(
           job.status === "succeeded"
-            ? "Deployment สำเร็จ"
-            : "Deployment จบด้วยสถานะ " + job.status,
+            ? uiText("Deployment completed")
+            : uiText("Deployment finished with status ") + job.status,
           job.status !== "succeeded",
         );
       }
@@ -1190,7 +1191,7 @@ export function trackJob(ctx, initial, title, onComplete = () => {}) {
     onError: (e) =>
       status.replaceChildren(
         h("p", { class: "error" }, e.message),
-        button("ลองอีกครั้ง", () => poller.run()),
+        button(uiText("Try again"), () => poller.run()),
       ),
   });
   d.onClosed = () => poller.stop();
