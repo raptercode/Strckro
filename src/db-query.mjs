@@ -1,18 +1,12 @@
 import { InputError } from './core.mjs';
+import { DATABASE_DRIVERS } from './database-drivers.mjs';
+
+export { DATABASE_DRIVERS };
 
 export const QUERY_MAX_ROWS = 200;
 const QUERY_TIMEOUT_MS = 10_000;
 const MAX_STATEMENT_CHARS = 20_000;
 const MAX_CELL_CHARS = 2_000;
-
-// Drivers are deliberately optional: the Portal core stays dependency-free,
-// and each console unlocks only after the owner installs that one driver.
-export const DATABASE_DRIVERS = Object.freeze({
-  postgresql: Object.freeze({ install: 'pg', import: 'pg' }),
-  mysql: Object.freeze({ install: 'mysql2', import: 'mysql2/promise' }),
-  mongodb: Object.freeze({ install: 'mongodb', import: 'mongodb' }),
-  redis: Object.freeze({ install: 'redis', import: 'redis' })
-});
 
 const SQL_READ_STARTERS = new Set(['select', 'show', 'explain', 'describe', 'desc', 'with', 'table', 'values']);
 // Inside a statement that starts like a read, any of these still changes

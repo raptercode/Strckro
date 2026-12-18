@@ -531,7 +531,7 @@ step files
 # Validate a staged release before replacing the live application files.
 STAGING_ROOT="$TMP_DIR/app"
 install -d -m 0755 "$STAGING_ROOT"
-tar --exclude='.env' --exclude='data' --exclude='node_modules' --exclude='.git' --exclude='dist' --exclude='release-out' -cf - . | tar -xf - -C "$STAGING_ROOT"
+tar --exclude='.env' --exclude='data' --exclude='node_modules' --exclude='.database-drivers' --exclude='.git' --exclude='dist' --exclude='release-out' -cf - . | tar -xf - -C "$STAGING_ROOT"
 "$PORTAL_NODE" --check "$STAGING_ROOT/src/server.mjs"
 "$PORTAL_NODE" --check "$STAGING_ROOT/scripts/mail-host-config.mjs"
 "$PORTAL_NODE" --check "$STAGING_ROOT/scripts/maildir-store.mjs"
@@ -543,6 +543,12 @@ if [[ "$PORTAL_NODE_MAJOR" == '20' ]]; then
   [[ -f "$STAGING_ROOT/package-lock.json" ]] || die 'Node 20 requires the committed package-lock.json for its SQLite adapter.'
   (cd "$STAGING_ROOT" && PATH="$(dirname "$PORTAL_NODE"):$PATH" "$PORTAL_NPM" ci --omit=dev --no-audit --no-fund)
   (cd "$STAGING_ROOT" && "$PORTAL_NODE" -e "import('./scripts/sqlite.mjs').then(({DatabaseSync}) => new DatabaseSync(':memory:').close())") || die 'Node 20 SQLite adapter preflight failed.'
+fi
+"$PORTAL_NODE" "$STAGING_ROOT/scripts/stage-database-drivers.mjs" "$APP_ROOT" "$PORTAL_NPM" || die 'Database driver preflight failed.'
+if [[ -d "$STAGING_ROOT/.database-drivers" ]]; then
+  chmod -R a+rX "$STAGING_ROOT/.database-drivers"
+fi
+if [[ -d "$STAGING_ROOT/node_modules" ]]; then
   chmod -R a+rX "$STAGING_ROOT/node_modules"
 fi
 

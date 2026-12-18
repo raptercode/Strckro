@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.5 — 2026-12-19
+
+- Preserve installed database drivers and their package versions when updating Strckro.
+
 ## 1.4.4 — 2026-12-17
 
 - Masters can edit saved database connections, including the endpoint, credentials and TLS setting. Leave the password field blank to reuse the saved password.
